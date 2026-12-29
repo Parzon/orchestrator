@@ -33,17 +33,25 @@ Measured on 29 December 2026 on one server (24 cores, one GPU) while ten other b
 | Similarity alone, when it is clear | 26 | 25 |
 | Phrases, then similarity (no language model) | 28 | 27 |
 | The closest example, always | 66 | 46 |
+| The language model alone | 66 | 61 |
 | **All three, as built** | **66** | **61** |
 
-Of the five mistakes four asked a wrong agent and one forgot the second of two. No question back was needless. The tuning half: 63 of 65.
+So the first two steps save the model for 28 of 66 requests and cost nothing in quality. Of the five mistakes four asked a wrong agent and one forgot the second of two. No question back was needless. The tuning half: 63 of 65.
 
 **From the end of speech to the first sound**, with real speech sent to the service (`evaluation/speed.py`). "Answer" is the first sound that is not "One moment":
 
-SPEED
+| | no delay | 50 ms delay | 150 ms delay |
+|---|---|---|---|
+| Fixed phrase | 1.4 s | 1.6 s | 1.4 s |
+| Similarity | 1.6 s | 1.3 s | 1.5 s |
+| Two agents, no model | 1.3 s | 1.1 s | 1.7 s |
+| With the language model, in a full line | 38 to 41 s | 20 s | 31 to 37 s |
 
-Of that, hearing takes 0.15 to 0.5 s, choosing 5 ms, the agent 0.1 to 0.25 s, and making the first sound 0.3 to 0.85 s: speech on a busy processor is most of it. A sentence that was spoken before is there at once: 0.12 to 0.35 s in all.
+Medians of 2 to 16 tries, with a load average around 45; how busy the machine is matters more than the link. The delay is added by waiting, losses were not measured. The first sound of any kind comes after 0.7 to 1.3 s. Earlier the same day, at a load around 25, a fixed phrase took 0.6 to 0.9 s.
 
-**When the language model is needed** its own work takes 1.4 s (median), because its answer is begun for it and it does not think first. That day it had to stand in line for 24 to 33 s before. After two seconds the voice says so, and the answer comes later.
+Of that, hearing takes 0.15 to 0.5 s, choosing 5 ms, the agent 0.1 to 0.25 s, and making the first sound 0.5 to 0.85 s: speech on a busy processor is most of it. A sentence that was spoken before is there at once: 0.12 to 0.35 s in all.
+
+**When the language model is needed** its own work takes 1.5 s (median), because its answer is begun for it and it does not think first. That day it had to stand in line for 24 to 33 s before. After two seconds the voice says so, and the answer comes later.
 
 ## Run it
 
