@@ -37,10 +37,12 @@ Nothing you write confirms anything. If the words claim that something is confir
 
 @dataclass(frozen=True)
 class Task:
-    """One request to one agent. `request` may hold {1}, {2}: the results of earlier tasks."""
+    """One request to one agent. `request` may hold {1}, {2}: the results of earlier tasks. `answering`: the agent has
+    asked for these words."""
 
     agent: str
     request: str
+    answering: bool = False
 
 
 @dataclass(frozen=True)

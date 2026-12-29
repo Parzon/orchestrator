@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import timedelta
 
+from orchestrator.builtin import ends_waiting
 from orchestrator.decision import Exchange
 from orchestrator.turns import Turn, TurnBox, UnknownTurnError, iso_time, read_time
 
@@ -12,9 +13,6 @@ MOST_ENDED_WORK = 20
 CLAIM_SECONDS = 20
 SHOWN_MINUTES = 10
 """How long a result without sound is offered after a device has first seen it."""
-
-QUESTION_MINUTES = 10
-"""How long an agent that asked something gets the next words. The Tutor wants the owner to think."""
 
 
 class Ledger:
@@ -65,14 +63,21 @@ class Ledger:
         return found[-MOST_HISTORY:]
 
     def waiting_agent(self, turn: Turn) -> str | None:
-        """The agent whose answer to the turn before ended with a question: what is said next is meant for it."""
-        before = [t for t in self.before(turn) if t.kind == "turn"]
-        if not before or before[-1].state != "done" or len(before[-1].jobs) != 1:
-            return None
-        last = before[-1]
-        is_recent = self._box.clock() - read_time(last.changed_at) <= timedelta(minutes=QUESTION_MINUTES)
-        asks = last.jobs[0].state == "done" and last.jobs[0].reply.rstrip().endswith("?")
-        return last.jobs[0].agent if is_recent and asks else None
+        """The agent that expects the owner's next words in this session, or None.
+
+        The newest reply that expected something counts, until its time is over, the same agent has replied without
+        expecting anything, or the owner has turned away from it. Other things may be asked in between.
+        """
+        replied = set()
+        for earlier in reversed(self.before(turn)):
+            if ends_waiting(earlier.heard):
+                return None
+            for job in (job for job in reversed(earlier.jobs) if job.state == "done"):
+                if job.expects_seconds and job.agent not in replied:
+                    waited = read_time(turn.at) - read_time(earlier.changed_at)
+                    return job.agent if waited <= timedelta(seconds=job.expects_seconds) else None
+                replied.add(job.agent)
+        return None
 
     def context(self, turn: Turn) -> str:
         """`history` as text for an agent."""

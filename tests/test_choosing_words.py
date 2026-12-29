@@ -167,7 +167,9 @@ def test_what_is_certain_is_decided_without_the_model(said, tasks, how):
 
 
 def test_an_agent_that_waits_for_an_answer_gets_it_but_a_phrase_goes_first():
-    assert decide_quickly("the keys", BOOK, None, True, "tutor").tasks == (Task("tutor", "the keys"),)
+    assert decide_quickly("the keys", BOOK, None, True, "tutor").tasks == (
+        Task("tutor", "the keys", answering=True),
+    )
     assert decide_quickly("status", BOOK, None, True, "tutor").tasks == (Task("server", "status"),)
 
 
@@ -218,3 +220,20 @@ def test_an_example_word_for_word_wins_at_once():
     book = PhraseBook([agent("ideas", "tell me *"), day])
     assert book.find("tell me more about the second item, please").agent == "day"
     assert book.find("tell me more about the third item").agent == "ideas"
+
+
+@pytest.mark.parametrize(
+    ("said", "called"),
+    [
+        ("Server, how hot is it?", ("server", "how hot is it?")),
+        ("Hey Server: status", ("server", "status")),
+        ("ask the tutor for a hint", ("tutor", "for a hint")),
+        ("tell Server to look again", ("server", "look again")),
+        ("Server sends an answer", None),
+        ("The server, I think", ("server", "I think")),
+        ("Server.", None),
+    ],
+)
+def test_an_agent_can_be_called_by_its_name(said, called):
+    book = PhraseBook([agent("server"), Agent("tutor", "The Tutor", ("false",), "x")])
+    assert book.called(said) == called

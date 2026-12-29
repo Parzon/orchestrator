@@ -28,6 +28,7 @@ def turn_view(turn: Turn) -> dict[str, Any]:
         "confirm": None
         if question is None
         else {"id": question.id, "text": question.text, "tap": question.tap},
+        "expects": max((job.expects_seconds for job in turn.jobs), default=0) or None,
         "problem": turn.problem,
         "lost": turn.lost,
         "more": bool(turn.rest),

@@ -28,16 +28,6 @@ _LEANS_ON_THE_TALK = re.compile(
 )
 
 
-_OTHER_SUBJECT = re.compile(
-    r"\b(leave it|leave that|instead|never mind|nevermind|forget it|forget that|enough|quit)\b"
-)
-
-
-def changes_the_subject(said: str) -> bool:
-    """Whether the owner turns away from what was asked: "leave it, tell me the news"."""
-    return _OTHER_SUBJECT.search(normal(said)) is not None
-
-
 @dataclass(frozen=True)
 class Ranked:
     """An agent (or SELF) and how close the request is to its examples."""

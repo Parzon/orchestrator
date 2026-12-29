@@ -14,12 +14,13 @@ from pathlib import Path
 
 from orchestrator.files import write_atomically
 from orchestrator.house.places import facts_file
-from orchestrator.house.speaking import CannotAnswerError, Event, Order, counted, reply, serve
+from orchestrator.house.speaking import CannotAnswerError, Event, Order, ask_back, counted, reply, serve
 from orchestrator.phrases import normal
 
 MOST_FACTS = 60
 MOST_CHARACTERS = 300
 SPOKEN_FACTS = 4
+WHICH = "Which one do you mean?"
 HEADER = "# What the voice remembers\n\nOne line a fact. Edit or delete lines as you like.\n\n"
 
 _REMEMBER = re.compile(
@@ -68,15 +69,23 @@ def answer(order: Order) -> Iterator[Event]:
         return
     facts = read_facts(path)
     words = normal(order.request)
-    if _FORGET.search(words) and "dont forget" not in words and "do not forget" not in words:
+    if order.answering and order.context.rstrip().endswith(WHICH):
         yield from ask_to_forget(facts, words)
         return
-    if _ASKS.match(words):
+    if (
+        not order.answering
+        and _FORGET.search(words)
+        and "dont forget" not in words
+        and "do not forget" not in words
+    ):
+        yield from ask_to_forget(facts, words)
+        return
+    if _ASKS.match(words) and not order.answering:
         yield reply(*told(facts, words))
         return
     fact = " ".join(_REMEMBER.sub("", order.request, count=1).split()).rstrip(".")[:MOST_CHARACTERS]
     if not fact:
-        yield reply("What should I remember?")
+        yield ask_back("What should I remember?")
         return
     with alone(path):
         yield reply(remember(path, fact))
@@ -153,9 +162,8 @@ def ask_to_forget(facts: list[str], words: str) -> Iterator[Event]:
     """Deleting needs a tap. The action is the fact itself, so that an edited file cannot make it hit another one."""
     chosen = _fitting(facts, words)
     if len(chosen) != 1:
-        yield reply(
-            "Which one do you mean?" if chosen else "I do not remember anything about that.",
-            "\n".join(chosen),
+        yield (
+            ask_back(WHICH, "\n".join(chosen)) if chosen else reply("I do not remember anything about that.")
         )
         return
     yield {"confirm": {"id": chosen[0], "text": f"Forget this: {_text(chosen[0])}?", "tap": True}}
