@@ -222,21 +222,56 @@ def test_an_example_word_for_word_wins_at_once():
     assert book.find("tell me more about the third item").agent == "ideas"
 
 
-@pytest.mark.parametrize(
-    ("said", "called"),
+NAMES = PhraseBook(
     [
-        ("Server, how hot is it?", ("server", "how hot is it?")),
-        ("Hey Server: status", ("server", "status")),
-        ("ask the tutor for a hint", ("tutor", "for a hint")),
-        ("tell Server to look again", ("server", "look again")),
-        ("Server sends an answer", None),
-        ("The server, I think", ("server", "I think")),
-        ("Server.", None),
+        agent("server", "status"),
+        Agent("tutor", "The Tutor", ("false",), "x", (), ("quiz me",)),
+        agent("memory"),
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "called", "request_"),
+    [
+        ("Server, how hot is it?", "server", "how hot is it?"),
+        ("Server how hot is the graphics card?", "server", "how hot is the graphics card?"),
+        ("Hey Server: status", "server", "status"),
+        ("Tudor quiz me.", "tutor", "quiz me."),
+        ("Memory what do you know about me?", "memory", "what do you know about me?"),
+        ("ask the tutor for a hint", "tutor", "for a hint"),
+        ("tell Server to look again", "server", "look again"),
     ],
 )
-def test_an_agent_can_be_called_by_its_name(said, called):
-    book = PhraseBook([agent("server"), Agent("tutor", "The Tutor", ("false",), "x")])
-    assert book.called(said) == called
+def test_an_agent_can_be_called_by_its_name(said, called, request_):
+    found = NAMES.called(said)
+    assert (found.agent, found.request, found.is_sure) == (called, request_, True)
+    assert decide_quickly(said, NAMES, None, True, waiting="tutor").tasks == (Task(called, request_),)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Server sends a segment",
+        "Server, client.",
+        "Server, client, and I am eighty percent sure",
+        "The server, I think",
+        "Memory is allocated on the heap",
+        "Memory, which is freed at the end",
+        "Tutors know what to do",
+        "Server.",
+        "the",
+        "",
+    ],
+)
+def test_an_answer_that_begins_with_a_name_stays_with_the_agent_that_waits(answer):
+    assert decide_quickly(answer, NAMES, None, True, waiting="tutor").tasks == (
+        Task("tutor", answer, answering=True),
+    )
+
+
+def test_a_name_with_two_wishes_is_left_to_the_model():
+    assert decide_quickly("Server, how hot is it and what is the news", NAMES, None, False).tasks == ()
 
 
 MORNING_SCENE = r"(?:start |activate )?(?:good morning|good night|movie time)(?: mode| scene)?[ ,.!?]*"

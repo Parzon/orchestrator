@@ -16,7 +16,7 @@ An agent is any program. For each request it is started, reads one JSON object f
 | `{"text": "next piece"}` | The answer as it is written, when it takes long |
 | `{"confirm": {"id": "...", "text": "Unlock the front door?", "tap": true}}` | Nothing has been done. The last line. After a yes the program is started again with `confirmed` set to this id |
 | `{"reply": "The whole answer.", "show": "Markdown"}` | The last line of an answer |
-| `{"reply": "What comes next?", "expects": {"for_seconds": 90}}` | The same, and the owner's next words in this talk come back to you, without choosing, for so long (600 at most). They do not when they are a fixed phrase of the voice or begin with one of another agent, or when another agent is called by its name ("Server, how hot is it"). "Stop", "enough", "leave it" end the waiting, and so does your next reply without `expects` |
+| `{"reply": "What comes next?", "expects": {"for_seconds": 90}}` | The same, and the owner's next words in this talk come back to you, without choosing, for so long (600 at most). They do not when they are a fixed phrase of the voice or begin with one of another agent, or when another agent is called by its name and asked something ("Server, how hot is it"; "Server sends a segment" is an answer). "Stop", "enough", "leave it" end the waiting, and so does your next reply without `expects` |
 
 Exit 0 with a reply or a question. Otherwise one whole sentence for the owner on standard error: "The notes are locked."
 

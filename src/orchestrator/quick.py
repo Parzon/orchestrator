@@ -11,9 +11,6 @@ from orchestrator.phrases import PhraseBook
 from orchestrator.similarity import Ranked, Similarity, clear_winner
 
 MOST_PARTS = 4
-LEAST_WORDS_AFTER_A_NAME = 3
-"""While an agent waits for an answer: "Server, client" may be one."""
-
 _JOINT = r"(?:and also|and then|and|also|aur)"
 _HAS_A_JOINT = re.compile(rf"\s{_JOINT}\s", re.IGNORECASE)
 _SPLIT = re.compile(rf"\s*[,.;]\s*{_JOINT}\s+|\s+{_JOINT}\s+|\s*[,;]\s+", re.IGNORECASE)
@@ -40,8 +37,8 @@ def decide_quickly(
     another agent is called by its name or by a fixed phrase."""
     ranked = tuple(similarity.rank(said)) if similarity else ()
     called = phrases.called(said)
-    if called is not None and (waiting is None or len(called[1].split()) >= LEAST_WORDS_AFTER_A_NAME):
-        return Quick((Task(*called),), "name", ranked)
+    if called is not None and (called.is_sure or waiting is None) and not _SECOND_WISH.search(called.request):
+        return Quick((Task(called.agent, called.request),), "name", ranked)
     phrase = phrases.find(said)
     if phrase is not None and not (phrase.is_open and _SECOND_WISH.search(said)):
         return Quick((Task(phrase.agent, said),), "phrase", ranked)
