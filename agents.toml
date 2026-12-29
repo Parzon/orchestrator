@@ -6,7 +6,9 @@
 #   good_for   one line. The model chooses by this line, so say what belongs here and what does not
 #   examples   at least 8 sentences as people say them. A request that is close to them needs no model, so add
 #              sentences that were missed (see the log); the first four are also shown to the model
-#   phrases    fixed patterns that need no model, answered at once: (one|of these), [one|of these|or nothing], * any words
+#   phrases    fixed patterns that need no model, answered at once: (one|of these), [one|of these|or nothing],
+#              * any words. A pattern with a backslash or "(?" is a regular expression for the whole sentence.
+#              When two agents have the same phrase, the one that stands first here is asked
 #   slow       true: the voice says "I am on it" and reports when it is done. Default false
 #   long       true: its answers are spoken to the end (the briefing); of all others two sentences. Default false
 #   timeout_seconds   default 60, for slow agents 1800

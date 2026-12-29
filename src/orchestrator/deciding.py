@@ -8,7 +8,7 @@ from orchestrator.decision import Decision, Exchange, Task, build_messages
 from orchestrator.ledger import Ledger
 from orchestrator.registry import Agent
 from orchestrator.run import OWN, VOICE, Run
-from orchestrator.similarity import best, clear_winner
+from orchestrator.similarity import best, changes_the_subject, clear_winner
 from orchestrator.tools import Manner, Tools
 from orchestrator.turns import Turn, TurnBox
 
@@ -27,14 +27,18 @@ class Decider:
         self._manner = manner
 
     def decide(self, run: Run, turn: Turn) -> Decision:
-        """Who answers: a fixed phrase, then similarity to the examples, and only when that is unsure the model."""
+        """Who answers: a fixed phrase, then an agent that has just asked something, then similarity to the examples,
+        and only when that is unsure the model.
+        """
         house = self._tools.house()
         history = self._ledger.history(turn)
         ranked = house.similarity.rank(turn.heard) if house.similarity else []
         phrase = house.phrases.find(turn.heard)
-        chosen = phrase or clear_winner(turn.heard, ranked, bool(history))
+        waiting = self._ledger.waiting_agent(turn) if not changes_the_subject(turn.heard) else None
+        chosen = phrase or waiting or clear_winner(turn.heard, ranked, bool(history))
         if chosen is not None:
-            log.info("turn %s: %s by %s", turn.id, chosen, "phrase" if phrase else "similarity")
+            how = "phrase" if phrase else "its own question" if waiting else "similarity"
+            log.info("turn %s: %s by %s", turn.id, chosen, how)
             return Decision((Task(chosen, turn.heard),))
         close = best(ranked) if ranked else [agent.id for agent in house.registry.agents]
         agents = [agent for agent in house.registry.agents if agent.id in close]

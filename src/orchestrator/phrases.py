@@ -3,6 +3,9 @@
 A pattern is written the way people speak: lower-case words, `(a|b c)` for one of several, `[a|b c]` for one of several
 or nothing, and `*` for any words. "how is the night shift [doing] [today]". Capitals, punctuation and
 little words at the edges ("hey", "please", "um") do not matter, neither here nor in what was said.
+
+A pattern with a backslash or "(?" is a regular expression instead, for an agent that makes its patterns by program: it
+must fit the whole of what was said, as it was written, without regard to capitals.
 """
 
 import re
@@ -15,6 +18,9 @@ EDGE_WORDS = frozenset(
     "hey hello hi um uh uhm hmm er okay ok so well please kindly just now yaar na ji bhai then alright".split()  # noqa: SIM905  reads better
 )
 """Dropped at the start and end of what was said, never when nothing else is left."""
+
+MOST_RAW_CHARACTERS = 200
+"""Longer sentences are not tried with regular expressions, which can take very long on them."""
 
 _NOT_A_WORD = re.compile(r"[^\w\s]+")
 _PIECE = re.compile(r"\s+|\(|\)|\[|\]|\||\*|[^\s()\[\]|*]+")
@@ -31,6 +37,7 @@ class Phrase:
     pattern: str
     expression: re.Pattern[str]
     weight: int
+    is_raw: bool = False
 
 
 def normal(text: str) -> str:
@@ -52,6 +59,8 @@ def core(text: str) -> str:
 
 def compile_phrase(pattern: str) -> Phrase:
     """Raises PatternError for brackets that do not match, or a pattern without a single fixed word."""
+    if "\\" in pattern or "(?" in pattern:
+        return _compile_raw(pattern)
     parts: list[str] = []
     open_brackets: list[str] = []
     weight = 0
@@ -82,8 +91,17 @@ def compile_phrase(pattern: str) -> Phrase:
     return Phrase(pattern, re.compile("".join(parts)), weight)
 
 
+def _compile_raw(pattern: str) -> Phrase:
+    try:
+        return Phrase(pattern, re.compile(pattern, re.IGNORECASE), 1, is_raw=True)
+    except re.error as error:
+        raise PatternError(f"{error} in the regular expression: {pattern[:80]}") from error
+
+
 def fits(phrase: Phrase, said: str) -> bool:
     """Whether all of `said` is this phrase. Tried with and without the little words at the edges."""
+    if phrase.is_raw:
+        return len(said) <= MOST_RAW_CHARACTERS and phrase.expression.fullmatch(said.strip()) is not None
     return any(phrase.expression.fullmatch(words + " ") for words in {core(said), normal(said)} if words)
 
 
@@ -102,10 +120,9 @@ class PhraseBook:
         self.problems = tuple(problems)
 
     def find(self, said: str) -> str | None:
-        """The id of the agent whose phrase `said` is; None when there is none, or when two agents fit equally well."""
+        """The id of the agent whose phrase `said` is, or None. Of two that fit equally well, the one that stands first
+        in the registry: the owner decides by the order of the file."""
         found = [(phrase.weight, agent_id) for phrase, agent_id in self._phrases if fits(phrase, said)]
         if not found:
             return None
-        most = max(weight for weight, _ in found)
-        agents = {agent_id for weight, agent_id in found if weight == most}
-        return agents.pop() if len(agents) == 1 else None
+        return max(found, key=lambda pair: pair[0])[1]

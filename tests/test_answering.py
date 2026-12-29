@@ -201,6 +201,23 @@ def test_the_talk_so_far_is_given_to_the_model_but_not_that_of_another_session(w
     assert "All is well." not in world.prompts[-1][1]["content"]
 
 
+def test_what_is_said_after_an_agents_question_goes_to_that_agent(world):
+    world.answers["day"] = lambda *_: "Which day do you mean?"
+    world.say("the news")
+    world.say("the server of yesterday")
+    assert [name for name, _ in world.orders] == ["day", "day"]
+    assert world.orders[-1][1].request == "the server of yesterday"
+    world.say("how is the server")
+    assert world.orders[-1][0] == "server"
+    world.say("the news")
+    world.say("leave it, tell me a joke")
+    assert len(world.prompts) == 1
+    world.say("the news")
+    world.clock.jump(700)
+    world.say("tuesday")
+    assert len(world.prompts) == 2
+
+
 def test_after_an_interruption_only_what_was_played_counts_as_said(world):
     world.answers["day"] = lambda *_: "One. Two. Three."
     turn = world.say("the news", speak=True)

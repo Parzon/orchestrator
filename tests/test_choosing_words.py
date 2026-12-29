@@ -38,12 +38,22 @@ def test_little_words_alone_are_kept():
     assert core("Hey, um, okay lights please") == "lights"
 
 
-def test_the_more_exact_phrase_wins_and_a_draw_is_nobody():
+def test_the_more_exact_phrase_wins_and_in_a_draw_the_first_agent():
     book = PhraseBook(
         [agent("a", "stop *"), agent("b", "stop the queue *"), agent("c", "bye"), agent("d", "bye")]
     )
     assert book.find("stop the queue docs") == "b"
-    assert book.find("bye") is None
+    assert book.find("bye") == "c"
+
+
+def test_an_agent_may_bring_regular_expressions():
+    book = PhraseBook(
+        [agent("home", r"(?=.*\blight\b)(?:(?:the|hall|light|off)\b ?)+[.!]?"), agent("bad", r"(\b")]
+    )
+    assert book.find("The hall light off!") == "home"
+    assert book.find("the hall light off now") is None
+    assert book.find("light " * 100) is None
+    assert len(book.problems) == 1
 
 
 def ranked(*scores):
