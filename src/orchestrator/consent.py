@@ -42,8 +42,15 @@ class Consent:
                 replace(job, state="working" if yes else "stopped") if number == question.job else job
                 for number, job in enumerate(turn.jobs)
             )
+            steps = tuple(
+                replace(step, activity="", state="working" if yes else "stopped")
+                if step.agent == question.agent
+                else step
+                for step in turn.steps
+            )
             doing = question if yes else None
-            values = {"questions": turn.questions[1:], "jobs": jobs, "doing": doing, "state": "working"}
+            values = {"questions": turn.questions[1:], "jobs": jobs, "steps": steps, "doing": doing}
+            values["state"] = "working"
             return replace(turn, sounds_complete=False, **values)  # type: ignore[arg-type]
 
         self._box.change(turn_id, answer)

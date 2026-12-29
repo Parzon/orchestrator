@@ -105,6 +105,14 @@ def fits(phrase: Phrase, said: str) -> bool:
     return any(phrase.expression.fullmatch(words + " ") for words in {core(said), normal(said)} if words)
 
 
+@dataclass(frozen=True)
+class Found:
+    """The agent whose phrase was said. `is_open`: the phrase takes any words, so it may have swallowed too much."""
+
+    agent: str
+    is_open: bool
+
+
 class PhraseBook:
     """The phrases of all agents. A phrase that cannot be read is left out and named in `problems`."""
 
@@ -119,10 +127,11 @@ class PhraseBook:
                     problems.append(f"agent {agent.id}: {error}")
         self.problems = tuple(problems)
 
-    def find(self, said: str) -> str | None:
-        """The id of the agent whose phrase `said` is, or None. Of two that fit equally well, the one that stands first
+    def find(self, said: str) -> Found | None:
+        """The agent whose phrase `said` is, or None. Of two that fit equally well, the one that stands first
         in the registry: the owner decides by the order of the file."""
-        found = [(phrase.weight, agent_id) for phrase, agent_id in self._phrases if fits(phrase, said)]
+        found = [(phrase, agent_id) for phrase, agent_id in self._phrases if fits(phrase, said)]
         if not found:
             return None
-        return max(found, key=lambda pair: pair[0])[1]
+        phrase, agent_id = max(found, key=lambda pair: pair[0].weight)
+        return Found(agent_id, is_open="*" in phrase.pattern and not phrase.is_raw)

@@ -28,7 +28,17 @@ def resume(conductor: Conductor) -> int:
             count += _resume(conductor, turn)
         elif not turn.sounds_complete:
             conductor.box.change(turn.id, lambda turn: replace(turn, sounds_complete=True))
+            _tell_later(conductor, turn)
     return count
+
+
+def _tell_later(conductor: Conductor, turn: Turn) -> None:
+    """An answer that was ready but not all spoken when the server stopped becomes news, unless a device had begun to
+    play it."""
+    is_recent = conductor.box.clock() - read_time(turn.at) <= timedelta(minutes=STILL_WANTED_MINUTES)
+    if turn.speak and turn.state == "done" and turn.text and turn.played_at is None and is_recent:
+        news = turn.news or conductor.box.next_news_number()
+        conductor.box.change(turn.id, lambda turn: replace(turn, news=news))
 
 
 def _resume(conductor: Conductor, turn: Turn) -> bool:
