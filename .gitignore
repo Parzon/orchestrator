@@ -13,3 +13,4 @@ build/
 /data/
 /outbox/
 .DS_Store
+/settings.toml

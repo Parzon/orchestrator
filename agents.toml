@@ -1,0 +1,178 @@
+# The registry: the programs that the voice may ask. Only what is in this file can ever be started.
+#
+#   id         lower-case words joined by hyphens
+#   name       how the voice calls it
+#   command    the program and its arguments, as a list. "~/" at the start of a part is your home folder
+#   good_for   one line. The model chooses by this line, so say what belongs here and what does not
+#   examples   at least 8 sentences as people say them. A request that is close to them needs no model, so add
+#              sentences that were missed (see the log); the first four are also shown to the model
+#   phrases    fixed patterns that need no model, answered at once: (one|of these), [one|of these|or nothing], * any words
+#   slow       true: the voice says "I am on it" and reports when it is done. Default false
+#   long       true: its answers are spoken to the end (the briefing); of all others two sentences. Default false
+#   timeout_seconds   default 60, for slow agents 1800
+#   enabled    false: not asked at all
+#
+# Check a change with:  python3 -m orchestrator check
+# The file is read again when it changes; no restart is needed.
+
+[[agent]]
+id = "server"
+name = "Server"
+command = ["python3", "-m", "orchestrator.house.server"]
+good_for = "this computer itself: what runs or failed, last night's jobs and backup, GPU load, temperature and memory, disk space. It only looks; it cannot restart or change anything"
+examples = [
+  "is the server okay",
+  "how hot is the graphics card",
+  "did anything fail last night",
+  "how full is the disk",
+  "is something using a lot of memory",
+  "which services are up",
+  "has the nightly copy been made",
+  "how busy is the computer at the moment",
+  "since when has the machine been on",
+  "are there any warnings",
+]
+phrases = [
+  "(is|are) (the server|the machine|everything|all) (okay|ok|fine|alright|running|up|good) [here|there]",
+  "[how is|hows|whats|what is] [the] server [status|doing|okay|ok|fine]",
+  "(what|whats|what is) [all] [is] running [right now|on the server|on the machine]",
+  "[whats|what is|how is] [the] gpu [status|temperature|load|memory|doing]",
+  "how (hot|busy|full|warm) is the (gpu|graphics card|server|disk|machine)",
+  "(did|has) anything (fail|failed|broken|break|go wrong) [last night|overnight|today]",
+]
+
+[[agent]]
+id = "day"
+name = "Your day"
+command = ["python3", "-m", "orchestrator.house.day"]
+good_for = "the owner's day: today's briefing (news, papers, releases), one item of it in more detail, and the list of things waiting for the owner"
+examples = [
+  "what is in the briefing",
+  "what is waiting for me",
+  "any news today",
+  "tell me more about the second item",
+  "what do I have to do today",
+  "read the morning summary",
+  "what happened in AI since yesterday",
+  "anything I should decide or sign off",
+  "what is on my to-do list",
+  "which article was the most interesting",
+]
+phrases = [
+  "[whats|what is|read me|give me|tell me] [in] [the|todays|my] (briefing|news|headlines) [today|for today]",
+  "[tell me] [whats|what is] [on] (my day|my agenda)",
+  "(whats|what is) (waiting|pending) [for me]",
+  "(good morning|morning) [to you]",
+  "any news [today]",
+]
+long = true
+
+[[agent]]
+id = "ideas"
+name = "Idea box"
+command = ["python3", "-m", "orchestrator.house.ideas"]
+good_for = "the idea box: save a new idea of the owner in their words, or say which ideas are open"
+examples = [
+  "note down an idea, a lamp that shows the weather",
+  "I have an idea, what if we",
+  "which ideas are open",
+  "what was my newest idea",
+  "save this thought for later, a mirror with the calendar",
+  "add to the idea box, a quieter fan for the rack",
+  "I just thought of something we could build",
+  "read me my ideas",
+]
+phrases = [
+  "(save|note|note down|write down|add) (an|a new|this|the) idea *",
+  "(new idea|idea) *",
+  "(which|what|how many) ideas are [still] open",
+  "[whats|what is] in the idea box",
+]
+
+[[agent]]
+id = "projects"
+name = "Projects"
+command = ["python3", "-m", "orchestrator.house.projects"]
+good_for = "the list of the owner's build projects (Night Shift, Jarvis, The Briefing, House Eyes, Second Brain, The Tutor and more): what one is, how far it is, cost, verdict, what to build next. Only about the plan, not the work itself"
+examples = [
+  "what is the sky and radio station",
+  "how far is the content engine",
+  "which projects are running",
+  "what should I build after this",
+  "what does the drone need",
+  "is the smart glasses project worth it",
+  "what does project twelve cost",
+  "list the projects that need no hardware",
+  "what was the verdict on the robot arm",
+  "tell me about jarvis",
+]
+phrases = [
+  "(which|what) projects are (started|running|done|open|dropped)",
+  "(what is|whats|how far is|tell me about) (project [number]|the project) *",
+  "[give me] [the] project (list|overview)",
+]
+
+[[agent]]
+id = "night-shift"
+name = "Night shift"
+command = ["python3", "-m", "orchestrator.house.night_shift"]
+good_for = "the coding queues that the local model works through overnight: progress, blocked tasks, what got done, and to stop or resume one queue"
+examples = [
+  "how is the night shift doing",
+  "how many tasks are left in the first queue",
+  "pause the queue called docs",
+  "resume the queue",
+  "is a task stuck",
+  "what did the coding agent finish last night",
+  "which task is it working on",
+  "did the overnight coding work go through",
+  "how far is the queue",
+]
+phrases = [
+  "[how is|hows|how far is] [the] (night shift|nightshift|queue|queues) [status|doing|going] [today|so far]",
+  "[give me] [the] status of the (night shift|nightshift|queues)",
+  "is (any task|anything) blocked [in the queues|in the night shift]",
+]
+
+[[agent]]
+id = "memory"
+name = "Memory"
+command = ["python3", "-m", "orchestrator.house.memory"]
+good_for = "short facts the owner asks the voice to remember, to list or to forget. Not the owner's notes, meetings or documents"
+examples = [
+  "remember that my passport is in the blue box",
+  "what do you remember about me",
+  "forget what I said about the car",
+  "do not forget that my sister comes on sunday",
+  "what did I tell you to keep in mind",
+  "please remember I am allergic to peanuts",
+  "which facts have you stored",
+  "delete that memory about the keys",
+]
+phrases = [
+  "(remember|keep in mind|dont forget) [that] *",
+  "what do you (remember|know) [about me]",
+  "what (did|have) i (ask|asked|tell|told) you to remember",
+]
+
+# What the voice should answer by itself, or not at all: small talk, sums, things nobody here can do, a television.
+# Not an agent; its sentences keep such words away from the others.
+[self]
+examples = [
+  "hello",
+  "how are you",
+  "thank you",
+  "what is twelve times nine",
+  "who invented the telephone",
+  "what does this word mean",
+  "tell me a riddle",
+  "what will the weather be tomorrow",
+  "send a message to my brother",
+  "order a pizza",
+  "call the office",
+  "set a timer for ten minutes",
+  "how do you cook rice",
+  "play some music",
+  "and now back to the studio for the sports news",
+  "buy me a ticket",
+]

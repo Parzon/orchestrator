@@ -1,0 +1,107 @@
+"""Take the owner's yes or no, exactly once.
+
+An action that waits for the owner is a Question inside a turn, on disk. `take` removes it before anything begins, and
+in the same step notes in the turn that does it (`doing`) what is going to happen. Without that note `Conductor` does
+not begin, and after a crash the note says that nobody knows whether it was done. There is no other way to an action.
+"""
+
+from dataclasses import dataclass, replace
+
+from orchestrator.ledger import Ledger
+from orchestrator.questions import Speech, is_no, is_open, is_yes, new_id, spoken_yes_counts
+from orchestrator.turns import Question, Turn, TurnBox
+
+
+class NotOpenError(ValueError):
+    """This question cannot be answered (any more). str() says why, for the owner."""
+
+
+@dataclass(frozen=True)
+class Reply:
+    """What a spoken yes or no means. `what`: "yes" (with the question that was taken), "no", "tap" or "again"."""
+
+    what: str
+    question: Question
+
+
+class Consent:
+    """The only place that takes questions out of turns."""
+
+    def __init__(self, box: TurnBox, ledger: Ledger) -> None:
+        self._box = box
+        self._ledger = ledger
+
+    def take(self, turn_id: str, question_id: str, yes: bool) -> Question:
+        """The owner has pressed a button in this turn. Raises NotOpenError, also when it is pressed twice."""
+        taken: list[Question] = []
+
+        def answer(turn: Turn) -> Turn:
+            question = self._checked(turn, question_id)
+            taken.append(question)
+            jobs = tuple(
+                replace(job, state="working" if yes else "stopped") if number == question.job else job
+                for number, job in enumerate(turn.jobs)
+            )
+            doing = question if yes else None
+            values = {"questions": turn.questions[1:], "jobs": jobs, "doing": doing, "state": "working"}
+            return replace(turn, sounds_complete=False, **values)  # type: ignore[arg-type]
+
+        self._box.change(turn_id, answer)
+        return taken[0]
+
+    def hear(self, turn: Turn, speech: Speech | None) -> Reply | None:
+        """What was said in `turn`, as an answer to the question that is open in this session.
+
+        None when it is neither yes nor no, or when nothing is open. Except for "tap", everything that was open moves
+        to `turn`: first out of the old turn, then into this one. Power that goes in between means that nothing is done.
+        """
+        yes, no = is_yes(turn.heard), is_no(turn.heard)
+        if not yes and not no:
+            return None
+        earlier = self._ledger.before(turn)
+        now = self._box.clock()
+        asked = [t for t in earlier if t.state == "confirm" and t.questions and is_open(t.questions[0], now)]
+        if not asked:
+            return None
+        old = max(asked, key=lambda t: t.questions[0].asked_at)
+        question = old.questions[0]
+        if yes and question.tap:
+            return Reply("tap", question)
+        something_between = any(
+            t.at > question.asked_at for t in earlier if t.id != old.id and t.kind == "turn"
+        )
+        sure = not something_between and spoken_yes_counts(old, now, speech)
+        what = "no" if no else "yes" if sure else "again"
+        self._box.change(old.id, lambda t: _emptied(self._still_open(t, question.id)))
+        again = replace(
+            question, id=new_id(), sound=None, heard_at=None, heard_on="", asked_at=self._box.now()
+        )
+        left = (again, *old.questions[1:]) if what == "again" else old.questions[1:]
+        states = {"yes": "working", "no": "stopped", "again": "confirm"}
+        jobs = tuple(
+            replace(job, show="", state=states[what] if number == question.job else job.state)
+            for number, job in enumerate(old.jobs)
+        )
+        steps = tuple(step for step in old.steps if step.state == "confirm")
+        doing = question if what == "yes" else None
+        moved = {"questions": left, "jobs": jobs, "steps": steps, "doing": doing, "state": "working"}
+        self._box.change(turn.id, lambda t: replace(t, **moved))  # type: ignore[arg-type]
+        return Reply(what, question)
+
+    def _checked(self, turn: Turn, question_id: str) -> Question:
+        self._still_open(turn, question_id)
+        question = turn.questions[0]
+        if not is_open(question, self._box.clock()):
+            raise NotOpenError("this question is too old; please ask again")
+        return question
+
+    def _still_open(self, turn: Turn, question_id: str) -> Turn:
+        if turn.state != "confirm" or not turn.questions or turn.questions[0].id != question_id:
+            raise NotOpenError("this question is not open any more")
+        return turn
+
+
+def _emptied(turn: Turn) -> Turn:
+    """A turn whose questions went to a later one."""
+    steps = tuple(replace(step, state="done") if step.state == "confirm" else step for step in turn.steps)
+    return replace(turn, questions=(), steps=steps, state="done", sounds_complete=True)

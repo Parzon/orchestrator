@@ -1,0 +1,111 @@
+"""Fixed phrases: requests that are recognised by their words, without a model.
+
+A pattern is written the way people speak: lower-case words, `(a|b c)` for one of several, `[a|b c]` for one of several
+or nothing, and `*` for any words. "how is the night shift [doing] [today]". Capitals, punctuation and
+little words at the edges ("hey", "please", "um") do not matter, neither here nor in what was said.
+"""
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from orchestrator.registry import Agent
+
+EDGE_WORDS = frozenset(
+    "hey hello hi um uh uhm hmm er okay ok so well please kindly just now yaar na ji bhai then alright".split()  # noqa: SIM905  reads better
+)
+"""Dropped at the start and end of what was said, never when nothing else is left."""
+
+_NOT_A_WORD = re.compile(r"[^\w\s]+")
+_PIECE = re.compile(r"\s+|\(|\)|\[|\]|\||\*|[^\s()\[\]|*]+")
+
+
+class PatternError(ValueError):
+    """The pattern cannot be read. str() says why."""
+
+
+@dataclass(frozen=True)
+class Phrase:
+    """A pattern made ready. `weight` is the number of fixed words: of two that fit, the more exact one wins."""
+
+    pattern: str
+    expression: re.Pattern[str]
+    weight: int
+
+
+def normal(text: str) -> str:
+    """The words of `text` in lower case, one space between them, without punctuation: "What's up?" is "whats up"."""
+    without_apostrophes = text.lower().replace("'", "").replace("’", "")
+    return " ".join(_NOT_A_WORD.sub(" ", without_apostrophes).split())
+
+
+def core(text: str) -> str:
+    """`normal(text)` without EDGE_WORDS at the start and the end, unless nothing would be left."""
+    words = normal(text).split()
+    start, end = 0, len(words)
+    while start < end and words[start] in EDGE_WORDS:
+        start += 1
+    while end > start and words[end - 1] in EDGE_WORDS:
+        end -= 1
+    return " ".join(words[start:end] or words)
+
+
+def compile_phrase(pattern: str) -> Phrase:
+    """Raises PatternError for brackets that do not match, or a pattern without a single fixed word."""
+    parts: list[str] = []
+    open_brackets: list[str] = []
+    weight = 0
+    for piece in _PIECE.findall(pattern):
+        if piece.isspace():
+            continue
+        if piece in "([":
+            open_brackets.append(piece)
+            parts.append("(?:")
+        elif piece in ")]":
+            if not open_brackets or open_brackets.pop() != {")": "(", "]": "["}[piece]:
+                raise PatternError(f"the brackets do not match in: {pattern}")
+            parts.append(")?" if piece == "]" else ")")
+        elif piece == "|":
+            if not open_brackets:
+                raise PatternError(f"| belongs inside brackets in: {pattern}")
+            parts.append("|")
+        elif piece == "*":
+            parts.append(r"(?:\S+ )+?")
+        else:
+            words = normal(piece).split()
+            parts.extend(re.escape(word) + " " for word in words)
+            weight += len(words) if not open_brackets else 0
+    if open_brackets:
+        raise PatternError(f"the brackets do not match in: {pattern}")
+    if not re.search(r"[a-z0-9]", normal(pattern)):
+        raise PatternError(f"no fixed word in: {pattern}")
+    return Phrase(pattern, re.compile("".join(parts)), weight)
+
+
+def fits(phrase: Phrase, said: str) -> bool:
+    """Whether all of `said` is this phrase. Tried with and without the little words at the edges."""
+    return any(phrase.expression.fullmatch(words + " ") for words in {core(said), normal(said)} if words)
+
+
+class PhraseBook:
+    """The phrases of all agents. A phrase that cannot be read is left out and named in `problems`."""
+
+    def __init__(self, agents: Iterable[Agent]) -> None:
+        self._phrases: list[tuple[Phrase, str]] = []
+        problems: list[str] = []
+        for agent in agents:
+            for pattern in agent.phrases:
+                try:
+                    self._phrases.append((compile_phrase(pattern), agent.id))
+                except PatternError as error:
+                    problems.append(f"agent {agent.id}: {error}")
+        self.problems = tuple(problems)
+
+    def find(self, said: str) -> str | None:
+        """The id of the agent whose phrase `said` is; None when there is none, or when two agents fit equally well."""
+        found = [(phrase.weight, agent_id) for phrase, agent_id in self._phrases if fits(phrase, said)]
+        if not found:
+            return None
+        most = max(weight for weight, _ in found)
+        agents = {agent_id for weight, agent_id in found if weight == most}
+        return agents.pop() if len(agents) == 1 else None
