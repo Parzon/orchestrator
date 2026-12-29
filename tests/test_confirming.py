@@ -215,7 +215,7 @@ def test_after_a_restart_the_question_is_still_open_and_nothing_was_done(world):
 
 def test_an_action_that_was_cut_off_is_never_begun_again(world):
     """The power goes while the door is being unlocked."""
-    turn = ask(world)
+    turn = ask(world, speak=True)
     begun = threading.Event()
     calls = []
 
@@ -225,6 +225,7 @@ def test_an_action_that_was_cut_off_is_never_begun_again(world):
         threading.Event().wait()
 
     world.answers["home"] = dies
+    world.play_all(turn)  # the question was heard before the yes; what comes now is new all the same
     world.conductor.confirm(turn.id, turn.questions[0].id, True)
     begun.wait(5)
     world.open()  # the old program is gone; what it had on disk is there
