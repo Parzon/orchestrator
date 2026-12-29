@@ -266,15 +266,19 @@ class Conductor:
         turn = run.change(
             lambda turn: replace(turn, state="working", jobs=jobs_of(now), steps=self._steps(now))
         )
-        for tasks in later:
+        for number, tasks in enumerate(later):
             values: dict[str, Any] = {
                 "kind": "work",
                 "speak": turn.speak,
                 "jobs": jobs_of(tasks),
                 "steps": self._steps(tasks),
             }
-            work = self.box.start(turn.session, "working", heard=turn.heard, **values)
-            self.begin(work, self.work)
+            key = (
+                f"{turn.id}-{number}"  # decided again after a crash, it is the same work and not begun twice
+            )
+            work, is_new = self.box.start_once(turn.session, "working", key, "", heard=turn.heard, **values)
+            if is_new:
+                self.begin(work, self.work)
         if later:
             names = " and ".join(dict.fromkeys(self._name(task.agent) for tasks in later for task in tasks))
             run.end_part(OWN, f"I am on it. I will tell you when {names} has finished.")
