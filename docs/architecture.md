@@ -45,9 +45,10 @@ flowchart TB
   main["__main__"] --> service & client
   service --> server --> web --> conductor
   service --> recovery --> conductor
-  web --> guard & pages & views
+  web --> guard & pages & views & openai_door
   conductor --> deciding & jobs & consent & ledger & run
-  deciding --> quick & choosing --> decision
+  deciding --> quick & own_words
+  deciding --> choosing --> decision
   quick --> phrases & similarity
   similarity --> meaning
   jobs --> agents
@@ -67,7 +68,8 @@ flowchart TB
 | `decision` | The prompt, the JSON shape, and checking what the model wrote | `registry` | yes |
 | `model` | One call to the language model, piece by piece, that can be broken off | | network |
 | `choosing` | Do not let the owner wait for a model that is busy | `decision` | a thread |
-| `deciding` | At once when it is certain, else by the model; every choice is logged | `quick`, `choosing`, `tools` | no |
+| `own_words` | The model's own sentences, without claims that something was done | `sentences` | yes |
+| `deciding` | At once when it is certain, else by the model; every choice is logged | `quick`, `choosing`, `own_words`, `tools` | no |
 | `builtin` | What needs nobody: time, more, quiet, how far is it | `phrases` | yes |
 | `agents` | Run one agent program, stop it with everything it started | `registry` | processes |
 | `jobs` | Several agents at once; results into later requests; failures stay apart | `agents`, `questions`, `run` | threads |
@@ -85,6 +87,7 @@ flowchart TB
 | `conductor` | The way of a turn from words to the last sound | nearly all above | no |
 | `recovery` | After a crash: finish, or say what was lost | `conductor` | no |
 | `guard` | Whether a request may be answered at all | | yes |
+| `openai_door` | The same voice in the form of OpenAI's chat API | `conductor` | no |
 | `views` | What the outside sees of a turn | `turns` | yes |
 | `pages` | The files of the app | | files |
 | `web` | Which request gets which answer | `conductor`, `guard`, `views`, `pages` | no |

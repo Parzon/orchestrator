@@ -223,3 +223,75 @@ def test_agents_are_listed_without_their_commands(app):
     agents = app.call("/api/agents")[1]["agents"]
     assert [a["id"] for a in agents] == ["server", "post"]
     assert "command" not in agents[0]
+
+
+def chat(*said, **more):
+    messages = [
+        {"role": "system", "content": "be nice"},
+        *({"role": "user", "content": text} for text in said),
+    ]
+    return {"model": "voice", "messages": messages, **more}
+
+
+BARE = {"Origin": None, "X_Orchestrator": None}
+
+
+def test_the_second_door_answers_programs_that_know_openai(app):
+    assert app.call("/v1/models", **BARE)[1]["data"][0]["id"] == "voice"
+    status, answer = app.call("/v1/chat/completions", chat("hello", "status"), **BARE)
+    assert status == 200
+    assert answer["choices"][0]["message"]["content"] == "All is well."
+
+
+def test_the_second_door_streams(app):
+    _, raw = app.call("/v1/chat/completions", chat("status", stream=True), raw=True, **BARE)
+    lines = [line[6:] for line in raw.decode().split("\n\n") if line]
+    assert lines[-1] == "[DONE]"
+    choices = [json.loads(line)["choices"][0] for line in lines[:-1]]
+    assert "".join(choice["delta"].get("content", "") for choice in choices) == "All is well."
+    assert choices[-1]["finish_reason"] == "stop"
+
+
+def test_what_needs_a_tap_cannot_be_confirmed_through_the_second_door(app, world):
+    from orchestrator.agents import Outcome
+
+    done = []
+
+    def door(order, watch, stop):
+        if order.confirmed:
+            done.append(order.confirmed)
+        return Outcome(question="Unlock the door?", action="unlock", tap=True)
+
+    world.answers["server"] = door
+    _, first = app.call("/v1/chat/completions", chat("status"), **BARE)
+    assert first["choices"][0]["message"]["content"] == "Please confirm in the app: Unlock the door?"
+    _, second = app.call("/v1/chat/completions", chat("status", "yes"), **BARE)
+    assert second["choices"][0]["message"]["content"] == "This needs a tap on the screen."
+    assert done == []
+
+
+def test_what_takes_long_is_told_to_come_later(world):
+    from orchestrator.openai_door import LATER, words
+
+    ready = threading.Event()
+    world.answers["server"] = waits_for(ready)
+    turn = world.begin("status", "s", False)
+    assert list(words(world.conductor, turn, seconds=0.1)) == [LATER]
+    ready.set()
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ({"Origin": "https://evil.example"}, 403),
+        ({"Content_Type": "text/plain"}, 415),
+        ({"Host": "evil.example"}, 403),
+    ],
+)
+def test_the_second_door_keeps_foreign_pages_out(app, headers, status):
+    assert app.call("/v1/chat/completions", chat("status"), **{**BARE, **headers})[0] == status
+
+
+@pytest.mark.parametrize("body", [{}, {"messages": "x"}, {"messages": [{"role": "user"}]}, {"messages": [5]}])
+def test_the_second_door_without_words(app, body):
+    assert app.call("/v1/chat/completions", body, **BARE)[0] == 400

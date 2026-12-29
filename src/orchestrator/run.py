@@ -119,7 +119,11 @@ class Run:
         def add(turn: Turn) -> Turn:
             sound = Sound(len(turn.sounds), seconds, text, kind)
             turn = replace(turn, sounds=(*turn.sounds, sound))
-            if kind == "question" and turn.questions and turn.questions[0].text == text:
+            if (
+                kind == "question"
+                and turn.questions
+                and text in (turn.questions[0].text, turn.questions[0].spoken)
+            ):
                 turn = replace(
                     turn, questions=(replace(turn.questions[0], sound=sound.n), *turn.questions[1:])
                 )

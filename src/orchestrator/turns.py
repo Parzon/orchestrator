@@ -14,7 +14,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -75,7 +75,8 @@ class Job:
 class Question:
     """An action that waits for the owner's yes. `id` is made here and used once; `action` is the agent's own name for
     it and never leaves the server. `key` is what the agent knows the request by. `sound` is the number of the sound that asks, `heard_at` and `heard_on` when and on
-    which device it was played to its end.
+    which device it was played to its end. `unclear` counts answers that were neither yes nor no; `spoken` is a shorter
+    form that is said instead of `text`.
     """
 
     id: str
@@ -92,6 +93,8 @@ class Question:
     sound: int | None = None
     heard_at: str | None = None
     heard_on: str = ""
+    unclear: int = 0
+    spoken: str = ""
 
 
 @dataclass(frozen=True)
@@ -154,23 +157,28 @@ def read_time(text: str) -> datetime:
 
 
 def turn_from_json(data: Any) -> Turn:
-    """Raises TypeError, KeyError or ValueError when `data` is not a turn."""
-    turn = Turn(
-        **{
-            **data,
-            "jobs": tuple(Job(**job) for job in data["jobs"]),
-            "steps": tuple(Step(**step) for step in data["steps"]),
-            "sounds": tuple(Sound(**sound) for sound in data["sounds"]),
-            "questions": tuple(Question(**question) for question in data["questions"]),
-            "doing": Question(**data["doing"]) if data["doing"] else None,
-            "answered": tuple((str(question), bool(yes)) for question, yes in data["answered"]),
-            "marks": tuple((str(name), int(number)) for name, number in data["marks"]),
-        }
-    )
+    """The opposite of `asdict`. A field that is missing has its default and one that is not known is left out, so that
+    turns survive a change of the program. Raises TypeError, KeyError or ValueError when `data` is not a turn.
+    """
+    if not isinstance(data, dict):
+        raise TypeError("not an object")
+    many: dict[str, type] = {"jobs": Job, "steps": Step, "sounds": Sound, "questions": Question}
+    values: dict[str, Any] = {
+        name: tuple(_known(kind, each) for each in data.get(name, ())) for name, kind in many.items()
+    }
+    values["doing"] = _known(Question, data["doing"]) if data.get("doing") else None
+    values["answered"] = tuple((str(question), bool(yes)) for question, yes in data.get("answered", ()))
+    values["marks"] = tuple((str(name), int(number)) for name, number in data.get("marks", ()))
+    turn: Turn = _known(Turn, {**data, **values})
     if turn.state not in STATES or turn.kind not in KINDS or not TURN_ID.fullmatch(turn.id):
         raise ValueError("not a turn")
     read_time(turn.at)
     return turn
+
+
+def _known(kind: type, data: dict[str, Any]) -> Any:
+    names = {each.name for each in fields(kind)}
+    return kind(**{name: value for name, value in data.items() if name in names})
 
 
 class TurnBox:
@@ -317,7 +325,7 @@ def _read(path: Path) -> Turn | None:
         turn = turn_from_json(json.loads(path.read_bytes()))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
         log.warning("%s is not a turn: %s", path.name, type(error).__name__)
         return None
     return turn if turn.id == path.stem else None

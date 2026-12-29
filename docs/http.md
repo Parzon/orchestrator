@@ -26,6 +26,9 @@ For whoever builds an app, a room device or a script. The service listens on 127
 ## Far away
 Connections stay open (HTTP/1.1). A waiting GET that was cut off is simply sent again. The fastest way to the first word: after 201 ask at once for `sounds/0?wait=20` and, while it plays, for the next one; follow the turn beside it.
 
+## The second door: OpenAI's form
+`GET /v1/models` (one model, `voice`) and `POST /v1/chat/completions`, whole or with `"stream": true`, for programs that know only that: Home Assistant, Open WebUI. No Origin and no `X-Orchestrator` are needed; the Host must be known, an Origin must be this service, and the body must be `application/json`, which keeps web pages of others out. Only the last message of the user is taken. After 25 seconds the answer is "I am still working on it" and the result becomes news. What needs a tap cannot be confirmed here: the answer names the question and points to the app.
+
 ## A turn
 
 ```json
@@ -46,4 +49,4 @@ Connections stay open (HTTP/1.1). A waiting GET that was cut off is simply sent 
 - `marks` are milliseconds from the start of the turn to each stage.
 
 ## A spoken yes
-It counts when all of this is true: the question has `tap: false`; the sound of kind `question` was reported as `ended`; nothing else was said in between; `/api/hear` came with the same `device`, and `started_ms_ago` puts the beginning of the speech after that end. Otherwise the question is asked once more, in the new turn. So an app that does not report what it plays can still confirm with the button.
+It counts when all of this is true: the question has `tap: false`; the sound of kind `question` was reported as `ended`; nothing else was said in between; `/api/hear` came with the same `device`, and `started_ms_ago` puts the beginning of the speech after that end. Otherwise the question is asked once more, in the new turn. While a question is open, one to three words that are neither yes, no nor a fixed phrase bring "Sorry, yes or no?" in a new turn with a new `confirm`; the second time they count as no. So an app that does not report what it plays can still confirm with the button.

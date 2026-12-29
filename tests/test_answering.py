@@ -2,12 +2,14 @@
 
 import json
 import threading
+from dataclasses import replace
 
 import pytest
 from helpers import World, agent, fails, waits_for
 
 from orchestrator.conductor import BusyError, RequestError
 from orchestrator.model import ModelError
+from orchestrator.recovery import resume
 from orchestrator.turns import OtherContentError
 
 
@@ -269,3 +271,47 @@ def test_a_text_that_cannot_be_used_and_too_many_at_once(world):
     with pytest.raises(BusyError):
         world.begin("how is the server", "s", False)
     hold.set()
+
+
+def test_background_work_is_not_begun_twice_when_the_first_answer_was_cut_off(world):
+    """The power goes after the work was begun and before "I am on it" was said."""
+    never = threading.Event()
+    world.answers["post"] = lambda *_: never.wait() or ""
+    turn = world.say("write a post")
+    world.box.change(turn.id, lambda t: replace(t, state="working", text=""))
+    while not world.orders:
+        world.box.wait_for_change(0.01)
+    world.open()
+    assert resume(world.conductor) == 2
+    for each in world.box.recent():
+        world.end(each)
+    assert [name for name, _ in world.orders] == ["post"]
+    (work,) = world.conductor.ledger.work()
+    assert (work.lost, work.text.split("\n")[1]) == (
+        "lost",
+        "Post was cut off when the server stopped. Ask again if you still want it.",
+    )
+
+
+def test_an_answer_that_was_ready_but_never_played_becomes_news(world):
+    turn = world.say("how is the server", speak=True)
+    world.box.change(turn.id, lambda t: replace(t, sounds_complete=False))
+    world.open()
+    resume(world.conductor)
+    assert [t.text for t in world.conductor.ledger.news()] == ["All is well."]
+
+
+def test_a_recording_without_a_turn_is_removed_and_an_old_question_is_not_answered(world):
+    stray = world.folder / "recordings" / "20261229-060000-00000000"
+    stray.parent.mkdir()
+    stray.write_bytes(b"audio/wav\nsound")
+    turn = world.box.start("s", "thinking", heard="how is the server?")
+    world.clock.jump(3600)
+    world.open()
+    assert resume(world.conductor) == 0
+    assert not stray.exists()
+    assert (
+        world.end(turn).text
+        == "The server was off. You had asked: how is the server. Ask again if you still want it."
+    )
+    assert world.orders == []

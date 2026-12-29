@@ -6,6 +6,7 @@ from dataclasses import replace
 from orchestrator.choosing import choose
 from orchestrator.decision import Decision, Exchange, build_messages
 from orchestrator.ledger import Ledger
+from orchestrator.own_words import OwnWords
 from orchestrator.quick import decide_quickly
 from orchestrator.registry import Agent
 from orchestrator.run import OWN, VOICE, Run
@@ -55,13 +56,15 @@ class Decider:
             run.step(VOICE, "Voice", "working", "Waiting for the model, which is busy")
             run.speaker.line("The model is busy. I will answer as soon as it is free.", "progress")
 
-        return choose(
+        words = OwnWords(lambda piece: run.say(OWN, piece))
+        decision = choose(
             self._tools.stream,
             messages,
             agents,
             turn.heard,
-            lambda piece: run.say(OWN, piece),
+            words.feed,
             busy,
             self._manner.patience_seconds,
             run.stop,
         )
+        return replace(decision, say=words.finish())

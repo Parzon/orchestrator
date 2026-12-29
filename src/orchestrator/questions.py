@@ -3,6 +3,7 @@
 Rules, in code and not in a prompt:
 - An action begins only through `Question.id`, which is made here, is used once, and is not known to the model.
 - `tap`: only the button counts. A spoken yes is told so. Some words in the question force it, whatever the agent says.
+- One to three words that are neither yes nor no are asked about once, and are a no the second time.
 - A spoken yes counts only for the question of the last turn, and only when that question was played to its end on the
   same device before the owner began to speak. Of several questions only the first is asked; the next one follows its answer.
 """
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from orchestrator.agents import Order, Outcome
-from orchestrator.phrases import core
+from orchestrator.phrases import core, normal
 from orchestrator.turns import Question, Turn, iso_time, read_time
 
 QUESTION_SECONDS = 600
@@ -24,6 +25,8 @@ SLACK_SECONDS = 0.3
 YES = frozenset(
     [
         "yes",
+        "okay",
+        "ok",
         "yeah",
         "yep",
         "yup",
@@ -83,6 +86,12 @@ NO = frozenset(
     ]  # noqa: SIM905  reads better
 )
 
+SHORT_QUESTION = "Sorry, yes or no?"
+MOST_UNCLEAR_WORDS = 3
+_NEARLY_NO = re.compile(
+    r"(?:no|nah|naah|nay|noh|non|noo|not|now|know|never|nope|dont|nahi|nahin|na|mat)(?: \w+)?"
+)
+
 _TAP_WORDS = re.compile(
     r"\b(un ?lock|open the (?:front |main |back )?(?:door|gate)|pay|buy|order|spend|transfer|send|post|publish|upload|"
     r"delete|remove|erase|wipe|forget|claude)\w*",
@@ -128,6 +137,21 @@ def is_yes(said: str) -> bool:
 def is_no(said: str) -> bool:
     """Whether `said` is nothing but a no."""
     return core(said) in NO
+
+
+def is_nearly_no(said: str) -> bool:
+    """Whether `said` may well have been a no: speech recognition writes "know" or "now". There is nothing like this for
+    a yes."""
+    return _NEARLY_NO.fullmatch(normal(said)) is not None
+
+
+def is_unclear(said: str, question: Question, now: datetime, speech: Speech | None) -> bool:
+    """Whether `said` is probably an answer that was not understood: one to three words, soon after the question, on the
+    device that asked it."""
+    if speech is not None and question.heard_on not in ("", speech.device):
+        return False
+    since = now - read_time(question.heard_at or question.asked_at)
+    return 1 <= len(normal(said).split()) <= MOST_UNCLEAR_WORDS and since <= timedelta(seconds=SPOKEN_SECONDS)
 
 
 def is_open(question: Question, now: datetime) -> bool:

@@ -26,12 +26,12 @@ SENTENCES = {
         "How is the night shift doing?",
         "What time is it?",
     ],
-    "similarity": ["How busy is the graphics card right now?", "Which projects need no hardware at all?"],
-    "model, one agent": [
+    "similarity": ["How busy is the graphics card right now?", "How much would the drone project cost me?"],
+    "two agents": ["Is anything broken, and what is on my list for today?"],
+    "model, an agent": [
         "The card, uh, is it hot or not?",
-        "I want to know, that project with the drone, how far is it?",
+        "No wait, first tell me about the drone, not the lamp.",
     ],
-    "model, two agents": ["Is anything broken, and what is on my list for today?"],
     "model, own answer": [
         "What is seventeen percent of two thousand four hundred?",
         "What does idempotent mean?",

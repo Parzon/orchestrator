@@ -19,7 +19,7 @@ The graphics card is at 86 degrees, which is warm, and 92 percent busy.
 - **It asks before it acts.** Anything serious needs a tap on the screen, not a word: a television can speak too. An action is begun once or not at all, also when the power fails in the middle.
 - **Slow work goes on in the background** and is reported when it is done. "How far is it?", "stop the job", "quiet" and "more" always work.
 - **It speaks while it still writes**, two sentences for each answer, and the rest when you say "more".
-- **It remembers** what was said in this talk, and short facts you ask it to keep, in a [Markdown file](docs/agents.md) you can edit.
+- **It remembers** what was said in this talk, and short facts you ask it to keep, in `facts.md` in its data folder, which you can read and edit.
 
 ## How fast, how good
 
