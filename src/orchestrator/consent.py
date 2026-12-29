@@ -6,6 +6,7 @@ not begin, and after a crash the note says that nobody knows whether it was done
 """
 
 from dataclasses import dataclass, replace
+from typing import Any
 
 from orchestrator.ledger import Ledger
 from orchestrator.questions import Speech, is_no, is_open, is_yes, new_id, spoken_yes_counts
@@ -49,9 +50,14 @@ class Consent:
                 for step in turn.steps
             )
             doing = question if yes else None
-            values = {"questions": turn.questions[1:], "jobs": jobs, "steps": steps, "doing": doing}
+            values: dict[str, Any] = {
+                "questions": turn.questions[1:],
+                "jobs": jobs,
+                "steps": steps,
+                "doing": doing,
+            }
             values["state"] = "working"
-            return replace(turn, sounds_complete=False, **values)  # type: ignore[arg-type]
+            return replace(turn, sounds_complete=False, **values)
 
         self._box.change(turn_id, answer)
         return taken[0]
@@ -91,8 +97,14 @@ class Consent:
         )
         steps = tuple(step for step in old.steps if step.state == "confirm")
         doing = question if what == "yes" else None
-        moved = {"questions": left, "jobs": jobs, "steps": steps, "doing": doing, "state": "working"}
-        self._box.change(turn.id, lambda t: replace(t, **moved))  # type: ignore[arg-type]
+        moved: dict[str, Any] = {
+            "questions": left,
+            "jobs": jobs,
+            "steps": steps,
+            "doing": doing,
+            "state": "working",
+        }
+        self._box.change(turn.id, lambda t: replace(t, **moved))
         return Reply(what, question)
 
     def _checked(self, turn: Turn, question_id: str) -> Question:

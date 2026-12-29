@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from orchestrator.agents import StoppedError
 from orchestrator.builtin import find_builtin, spoken_date, spoken_help, spoken_time
@@ -229,7 +230,7 @@ class Conductor:
             lambda turn: replace(turn, state="working", jobs=jobs_of(now), steps=self._steps(now))
         )
         for tasks in later:
-            values = {
+            values: dict[str, Any] = {
                 "kind": "work",
                 "speak": turn.speak,
                 "jobs": jobs_of(tasks),
@@ -309,8 +310,8 @@ class Conductor:
             steps = tuple(
                 replace(s, state="failed") if s.state in ("waiting", "working") else s for s in turn.steps
             )
-            values = {"text": run.text, "problem": problem, "steps": steps, "news": news}
-            return replace(turn, state="failed", questions=(), doing=None, **values)  # type: ignore[arg-type]
+            values: dict[str, Any] = {"text": run.text, "problem": problem, "steps": steps, "news": news}
+            return replace(turn, state="failed", questions=(), doing=None, **values)
 
         self.box.change(run.id, fail)
 

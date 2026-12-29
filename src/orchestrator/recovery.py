@@ -8,6 +8,7 @@ because the owner may have gone away.
 import logging
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 from orchestrator.conductor import Conductor
 from orchestrator.run import OWN, Run
@@ -62,8 +63,8 @@ def _resume(conductor: Conductor, turn: Turn) -> bool:
         for job in turn.jobs
     )
     lost = "lost" if cut_off else ""
-    fresh = {"jobs": jobs, "lost": lost, "text": "", "sounds": (), "sounds_complete": False}
-    again = conductor.box.change(turn.id, lambda t: replace(t, attempts=t.attempts + 1, **fresh))  # type: ignore[arg-type]
+    fresh: dict[str, Any] = {"jobs": jobs, "lost": lost, "text": "", "sounds": (), "sounds_complete": False}
+    again = conductor.box.change(turn.id, lambda t: replace(t, attempts=t.attempts + 1, **fresh))
 
     def go_on(run: Run) -> None:
         run.late = True
@@ -99,10 +100,10 @@ def _give_up(conductor: Conductor, turn: Turn, words: str, lost: str = "lost") -
         steps = tuple(
             replace(s, state="failed") if s.state in ("waiting", "working") else s for s in turn.steps
         )
-        values = {"text": text, "steps": steps, "news": conductor.box.next_news_number()}
+        values: dict[str, Any] = {"text": text, "steps": steps, "news": conductor.box.next_news_number()}
         values["problem"] = "cut off when the server stopped"
         ended = replace(turn, state="failed", lost=lost, doing=None, questions=())
-        return replace(ended, sounds=(), sounds_complete=False, **values)  # type: ignore[arg-type]
+        return replace(ended, sounds=(), sounds_complete=False, **values)
 
     def read_out(run: Run) -> None:
         run.first_word.set()
