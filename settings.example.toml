@@ -5,7 +5,6 @@
 # time_zone = "Asia/Kolkata"
 
 # model_url = "http://127.0.0.1:9931"
-# model_name = "glimmer"
 # speech_url = "http://127.0.0.1:9961"
 # voice = ""                                        # "" is the speech service's own choice
 

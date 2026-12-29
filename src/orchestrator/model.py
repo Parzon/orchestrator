@@ -38,10 +38,12 @@ class Timing:
 
 @dataclass(frozen=True)
 class Model:
-    """The model server at `url`, for example http://127.0.0.1:9931. `think` forces the chat call."""
+    """The model server at `url`, for example http://127.0.0.1:9931. `think` forces the chat call.
+
+    Whatever model is loaded there answers; its name is asked for and never assumed.
+    """
 
     url: str
-    name: str = "glimmer"
     think: bool = False
 
     def stream(
@@ -64,10 +66,18 @@ class Model:
         else:
             path = "/v1/chat/completions"
             shape = {"name": "decision", "strict": True, "schema": schema}
-            body |= {"model": self.name, "messages": list(messages), "reasoning_effort": "low"}
+            body |= {"model": self.loaded(), "messages": list(messages), "reasoning_effort": "low"}
             body |= {"response_format": {"type": "json_schema", "json_schema": shape}}
             body |= {"max_tokens": 4 * MOST_ANSWER_TOKENS}
         yield from self._pieces(path, body, timeout_seconds, opened, timing)
+
+    def loaded(self) -> str:
+        """The name of the model that is loaded now. Raises ModelError."""
+        try:
+            with urlopen(f"{self.url}/v1/models", timeout=CONNECT_SECONDS) as answer:  # noqa: S310
+                return str(json.load(answer)["data"][0]["id"])
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+            raise ModelError("the model server is not running") from error
 
     def is_up(self) -> bool:
         """Whether the server answers and has a model loaded."""

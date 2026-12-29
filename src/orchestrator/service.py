@@ -80,7 +80,7 @@ def make_service(settings: Settings) -> VoiceDoor:
     """Everything, ready for `serve_forever`. What was cut off by the last stop goes on from here."""
     house = HouseFile(settings.agents, load_meaning(settings.meaning))
     voice = Voice(settings.speech_url, settings.voice)
-    model = Model(settings.model_url, settings.model_name)
+    model = Model(settings.model_url)
     environment = agent_environment(settings)
 
     def facts() -> str:

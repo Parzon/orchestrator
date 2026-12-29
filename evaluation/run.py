@@ -62,6 +62,7 @@ def ask(model: Model, entry: dict) -> dict:
         decision = Decision(say=f"UNUSABLE {error}")
     return {
         "n": entry["n"],
+        "model": model.loaded(),
         "agents": [task.agent for task in decision.tasks],
         "requests": [task.request for task in decision.tasks],
         "say": decision.say,

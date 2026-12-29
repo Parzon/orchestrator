@@ -19,7 +19,6 @@ class Settings:
     extra_hosts: tuple[str, ...] = ()
     time_zone: str = "Asia/Kolkata"
     model_url: str = "http://127.0.0.1:9931"
-    model_name: str = "glimmer"
     speech_url: str = "http://127.0.0.1:9961"
     voice: str = ""
     model_patience_seconds: float = 2.0
