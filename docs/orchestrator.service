@@ -1,4 +1,8 @@
-# The service as a systemd user unit. Copy to ~/.config/systemd/user/, then:
+# The service as a systemd user unit. Once:
+#   uv venv ~/apps/orchestrator/venv
+#   uv pip install --python ~/apps/orchestrator/venv/bin/python onnxruntime==1.32.0 tokenizers==1.0.0
+#   settings.example.toml and agents.toml to ~/apps/orchestrator/config/, the first as settings.toml
+#   this file to ~/.config/systemd/user/, then
 #   systemctl --user daemon-reload && systemctl --user enable --now orchestrator
 [Unit]
 Description=Orchestrator: one voice for this server, on 127.0.0.1:9960
