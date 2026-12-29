@@ -144,11 +144,11 @@ def _closest(found: Quick) -> dict:
     return {"agents": [] if first == SELF else [first], "say": ""}
 
 
-def run(name: str, half: str, think: bool) -> None:
+def run(name: str, half: str, think: bool, url: str) -> None:
     out = HERE / "results" / f"{name}.jsonl"
     out.parent.mkdir(exist_ok=True)
     done = {json.loads(line)["n"] for line in out.open()} if out.exists() else set()
-    model = Model("http://127.0.0.1:9931", think=think)
+    model = Model(url, think=think)
     entries = [json.loads(line) for line in (HERE / "requests.jsonl").open()]
     left = [entry for entry in entries if entry["n"] not in done and entry["half"] == half]
     for entry in sorted(left, key=lambda entry: bool(quick(entry).tasks)):  # first those that need the model
@@ -170,9 +170,10 @@ def main() -> None:
     parser.add_argument("--half", choices=("tune", "report"), default="tune")
     parser.add_argument("--think", action="store_true", help="the normal chat call with little thinking")
     parser.add_argument("--show", action="store_true", help="show the mistakes of the reporting half as well")
+    parser.add_argument("--url", default="http://127.0.0.1:9931")
     given = parser.parse_args()
     if given.what == "run":
-        run(given.name, given.half, given.think)
+        run(given.name, given.half, given.think, given.url)
     else:
         score(given.name, given.show)
 

@@ -6,10 +6,10 @@ For whoever builds an app, a room device or a script. The service listens on 127
 
 | Request | Answer |
 |---|---|
-| `POST /api/say` `{"text", "session", "speak"}` | 201, the turn. `session` is 1 to 64 letters, digits, `-`, `_`: what belongs to one talk |
-| `POST /api/hear?session=S&speak=1&device=D&started_ms_ago=N`, body: the recording (`audio/...`, up to 30 MB, 5 minutes) | 201, the turn |
+| `POST /api/say?key=K` `{"text", "session", "speak"}` | 201, the turn. `session` is 1 to 64 letters, digits, `-`, `_`: what belongs to one talk |
+| `POST /api/hear?key=K&session=S&speak=1&device=D&started_ms_ago=N`, body: the recording (`audio/...`, up to 30 MB, 5 minutes) | 201, the turn |
 | `GET /api/turns/ID?after=VERSION` | The turn as soon as its version is above VERSION, after 20 s at the latest. `&wait=5` for less, `&wait=0` or no `after` for at once |
-| `GET /api/turns/ID/sounds/N` | `audio/wav` |
+| `GET /api/turns/ID/sounds/N?wait=20&as=opus` | `audio/wav`, or Ogg Opus with `as=opus`. With `wait` it may be asked for before it exists; 404 once it is certain that there will be none |
 | `POST /api/turns/ID/played` `{"n", "event": "started" or "ended", "device"}` | Say so for every sound. A spoken yes and the memory of an interrupted answer depend on it |
 | `POST /api/turns/ID/confirm` `{"id", "yes": true or false}` | The turn, working again. 409 when the question is not open any more |
 | `POST /api/turns/ID/stop` `{}` | The turn, stopped with its agents |
@@ -19,6 +19,12 @@ For whoever builds an app, a room device or a script. The service listens on 127
 | `GET /api/jobs`, `POST /api/jobs/ID/stop` `{}` | Background work: `queued running waiting done failed stopped lost unknown`. A job's id is a turn's id |
 | `GET /api/agents`, `GET /health` | Who can be asked; whether all is well |
 | `GET /...` | The files of the app |
+
+## Sent exactly once
+`key` is 32 hexadecimal digits that the client makes for each request and keeps until it has the turn. The key is written together with the turn, in one step, before the answer is sent. The same key again, also after a restart and for at least 24 hours, starts nothing: the answer is 200 (not 201) with the turn as it is. The same key with other content is 409. `/health` says `"remembers_keys": true`. `confirm`, `stop`, `played` and `claim` may simply be repeated: the second time changes nothing.
+
+## Far away
+Connections stay open (HTTP/1.1). A waiting GET that was cut off is simply sent again. The fastest way to the first word: after 201 ask at once for `sounds/0?wait=20` and, while it plays, for the next one; follow the turn beside it.
 
 ## A turn
 

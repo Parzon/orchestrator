@@ -1,15 +1,18 @@
 """Measure the time from the end of speech to the first sound, on the running service with real speech.
 
-    python3 evaluation/speed.py --rounds 5
+    python3 evaluation/speed.py --rounds 1 --delay-ms 50
 
-Each sentence is spoken by the speech service, sent to /api/hear as a phone would send it, and followed to its end.
-Results are added to results/speed.jsonl.
+Each sentence is spoken by the speech service, sent to /api/hear as a phone would send it, and the sound is fetched as
+soon as it is there. `--delay-ms` is the time to the server and back; it is added by waiting half of it before each
+request and half after each answer, on a connection that is open already. A sound that was
+made before comes from memory: restart the service before each run for honest numbers. Results are added to results/speed.jsonl.
 """
 
 import argparse
 import json
 import statistics
 import time
+import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,19 +48,39 @@ def spoken(text: str) -> bytes:
         return answer.read()
 
 
-def ask(client: Client, sound: bytes) -> dict:
+def fetch(client: Client, path: str, delay: float) -> bytes:
+    """A GET as from far away."""
+    time.sleep(delay / 2)
+    home = f"http://127.0.0.1:{client.port}"
+    with urllib.request.urlopen(home + path, timeout=60) as answer:
+        body = answer.read()
+    time.sleep(delay / 2)
+    return body
+
+
+def ask(client: Client, sound: bytes, delay: float) -> dict:
+    """The seconds until the first sound, and the first one of the answer, have arrived at the client."""
     began = time.monotonic()
+    time.sleep(delay / 2)
     turn = client.call(f"/api/hear?session=speed-{time.time_ns()}&speak=1", sound, "audio/wav")
+    time.sleep(delay / 2)
     seen: dict[str, float] = {}
-
-    def see(turn: dict) -> None:
+    number = 0
+    while "first_answer_sound" not in seen:
+        try:
+            fetch(client, f"/api/turns/{turn['id']}/sounds/{number}?wait=20", delay)
+        except urllib.error.HTTPError:
+            turn = json.loads(fetch(client, f"/api/turns/{turn['id']}", 0))
+            if turn["sounds_complete"]:
+                break
+            continue
         now = time.monotonic() - began
-        if turn["sounds"]:
-            seen.setdefault("first_sound", now)
-        if any(sound["kind"] != "progress" for sound in turn["sounds"]):
-            seen.setdefault("first_answer_sound", now)
-
-    turn = client.follow(turn, see)
+        turn = json.loads(fetch(client, f"/api/turns/{turn['id']}", 0))  # only to know what kind it was
+        seen.setdefault("first_sound", now)
+        if turn["sounds"][number]["kind"] != "progress":
+            seen["first_answer_sound"] = now
+        number += 1
+    turn = client.follow(turn, lambda turn: None)
     return {
         **{key: round(value, 2) for key, value in seen.items()},
         "marks": turn["marks"],
@@ -68,25 +91,37 @@ def ask(client: Client, sound: bytes) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--delay-ms", type=int, default=0)
+    parser.add_argument("--only", help="one kind of sentence", choices=list(SENTENCES))
     parser.add_argument("--port", type=int, default=9960)
+    parser.add_argument("--score", action="store_true", help="only show what was measured")
     given = parser.parse_args()
-    client = Client(given.port, "speed")
     out = Path(__file__).parent / "results" / "speed.jsonl"
+    if not given.score:
+        measure(given, out)
+    rows = [json.loads(line) for line in out.open()]
+    for kind, delay in dict.fromkeys((row["kind"], row["delay_ms"]) for row in rows):
+        for key in ("first_sound", "first_answer_sound"):
+            numbers = sorted(r[key] for r in rows if (r["kind"], r["delay_ms"]) == (kind, delay) and key in r)
+            middle, last = statistics.median(numbers), numbers[-1]
+            print(
+                f"{kind:18} {delay:3} ms {key:19} median {middle:6.2f} s, slowest {last:6.2f} s ({len(numbers)})"
+            )
+
+
+def measure(given: argparse.Namespace, out: Path) -> None:
+    client = Client(given.port, "speed")
     for kind, sentences in SENTENCES.items():
-        rows = []
+        if given.only not in (None, kind):
+            continue
         for _ in range(given.rounds):
             for sentence in sentences:
-                row = {"kind": kind, "said": sentence, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-                rows.append(row | ask(client, spoken(sentence)))
+                row = {"kind": kind, "said": sentence, "delay_ms": given.delay_ms}
+                row["at"] = datetime.now(UTC).isoformat(timespec="seconds")
+                row |= ask(client, spoken(sentence), given.delay_ms / 1000)
                 with out.open("a") as handle:
-                    handle.write(json.dumps(rows[-1], ensure_ascii=False) + "\n")
-        for key in ("first_sound", "first_answer_sound"):
-            numbers = sorted(row[key] for row in rows if key in row)
-            if numbers:
-                print(
-                    f"{kind:20} {key:20} median {statistics.median(numbers):5.2f} s, slowest {numbers[-1]:5.2f} s, {len(numbers)} times"
-                )
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
