@@ -32,11 +32,10 @@ class PatternError(ValueError):
 
 @dataclass(frozen=True)
 class Phrase:
-    """A pattern made ready. `weight` is the number of fixed words: of two that fit, the more exact one wins."""
+    """A pattern made ready. Each `*` is a group of the expression, so that what it swallowed can be counted."""
 
     pattern: str
     expression: re.Pattern[str]
-    weight: int
     is_raw: bool = False
 
 
@@ -63,7 +62,6 @@ def compile_phrase(pattern: str) -> Phrase:
         return _compile_raw(pattern)
     parts: list[str] = []
     open_brackets: list[str] = []
-    weight = 0
     for piece in _PIECE.findall(pattern):
         if piece.isspace():
             continue
@@ -79,30 +77,42 @@ def compile_phrase(pattern: str) -> Phrase:
                 raise PatternError(f"| belongs inside brackets in: {pattern}")
             parts.append("|")
         elif piece == "*":
-            parts.append(r"(?:\S+ )+?")
+            parts.append(r"((?:\S+ )+?)")
         else:
             words = normal(piece).split()
             parts.extend(re.escape(word) + " " for word in words)
-            weight += len(words) if not open_brackets else 0
     if open_brackets:
         raise PatternError(f"the brackets do not match in: {pattern}")
     if not re.search(r"[a-z0-9]", normal(pattern)):
         raise PatternError(f"no fixed word in: {pattern}")
-    return Phrase(pattern, re.compile("".join(parts)), weight)
+    return Phrase(pattern, re.compile("".join(parts)))
 
 
 def _compile_raw(pattern: str) -> Phrase:
     try:
-        return Phrase(pattern, re.compile(pattern, re.IGNORECASE), 1, is_raw=True)
+        return Phrase(pattern, re.compile(pattern, re.IGNORECASE), is_raw=True)
     except re.error as error:
         raise PatternError(f"{error} in the regular expression: {pattern[:80]}") from error
 
 
 def fits(phrase: Phrase, said: str) -> bool:
     """Whether all of `said` is this phrase. Tried with and without the little words at the edges."""
+    return exactness(phrase, said) > 0
+
+
+def exactness(phrase: Phrase, said: str) -> int:
+    """How many words of `said` the phrase names itself, 0 when it does not fit. Of two that fit, the more exact one is
+    meant. Words that `*` took do not count; in brackets or not makes no difference, nor does a regular expression."""
+    words = len(core(said).split())
     if phrase.is_raw:
-        return len(said) <= MOST_RAW_CHARACTERS and phrase.expression.fullmatch(said.strip()) is not None
-    return any(phrase.expression.fullmatch(words + " ") for words in {core(said), normal(said)} if words)
+        does_fit = len(said) <= MOST_RAW_CHARACTERS and phrase.expression.fullmatch(said.strip())
+        return words if does_fit else 0
+    for text in (core(said), normal(said)):
+        found = phrase.expression.fullmatch(text + " ")
+        if found:
+            swallowed = sum(len(group.split()) for group in found.groups() if group)
+            return len(text.split()) - swallowed
+    return 0
 
 
 @dataclass(frozen=True)
@@ -143,7 +153,7 @@ class PhraseBook:
         found = [(phrase, agent_id) for phrase, agent_id in self._phrases if fits(phrase, said)]
         if not found:
             return None
-        phrase, agent_id = max(found, key=lambda pair: pair[0].weight)
+        phrase, agent_id = max(found, key=lambda pair: exactness(pair[0], said))
         return Found(agent_id, is_open="*" in phrase.pattern and not phrase.is_raw)
 
     def called(self, said: str) -> tuple[str, str] | None:
