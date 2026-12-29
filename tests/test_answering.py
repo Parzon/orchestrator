@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 from helpers import World, agent, fails, waits_for
 
+from orchestrator.agents import Outcome
 from orchestrator.conductor import BusyError, RequestError
 from orchestrator.model import ModelError
 from orchestrator.recovery import resume
@@ -258,21 +259,58 @@ def test_the_talk_so_far_is_given_to_the_model_but_not_that_of_another_session(w
     assert "All is well." not in world.prompts[-1][1]["content"]
 
 
-def test_what_is_said_after_an_agents_question_goes_to_that_agent(world):
-    world.answers["day"] = lambda *_: "Which day do you mean?"
+@pytest.fixture
+def quiz(world):
+    """The agent day asks a question, and expects the answer for 90 seconds."""
+    world.answers["day"] = lambda *_: Outcome(reply="What does TCP send first?", expects_seconds=90)
     world.say("the news")
-    world.say("the server of yesterday")
-    assert [name for name, _ in world.orders] == ["day", "day"]
-    assert world.orders[-1][1].request == "the server of yesterday"
-    world.say("how is the server")
-    assert world.orders[-1][0] == "server"
-    world.say("the news")
-    world.say("leave it, tell me a joke")
-    assert len(world.prompts) == 1
-    world.say("the news")
-    world.clock.jump(700)
-    world.say("tuesday")
-    assert len(world.prompts) == 2
+    world.orders.clear()
+    return world
+
+
+def test_the_next_words_go_to_the_agent_that_expects_them(quiz):
+    quiz.say("Server sends a segment, I think, and I am eighty percent sure.")
+    quiz.say("a segment")
+    assert [(name, order.request, order.answering) for name, order in quiz.orders] == [
+        ("day", "Server sends a segment, I think, and I am eighty percent sure.", True),
+        ("day", "a segment", True),
+    ]
+    assert quiz.prompts == []
+
+
+def test_something_else_may_be_asked_in_between(quiz):
+    quiz.say("what time is it")
+    quiz.say("how is the server")
+    quiz.say("how is the server, by the way")
+    quiz.say("Server, how hot is it now?")
+    assert [(name, order.request) for name, order in quiz.orders][-1] == ("server", "how hot is it now?")
+    quiz.say("a segment")
+    assert [name for name, _ in quiz.orders] == ["server", "server", "server", "day"]
+
+
+@pytest.mark.parametrize("words", ["stop", "enough", "never mind", "leave it, tell me a joke"])
+def test_the_owner_can_turn_away(quiz, words):
+    quiz.say(words)
+    before = len(quiz.prompts)
+    quiz.say("a segment")
+    assert (quiz.orders, len(quiz.prompts)) == ([], before + 1)
+
+
+def test_the_waiting_ends_with_its_time_or_with_a_reply_that_expects_nothing(quiz):
+    quiz.answers["day"] = lambda *_: "Right, that was the last one."
+    quiz.say("a segment")
+    quiz.say("a segment")
+    assert (len(quiz.orders), len(quiz.prompts)) == (1, 1)
+    quiz.answers["day"] = lambda *_: Outcome(reply="And next?", expects_seconds=90)
+    quiz.say("the news")
+    quiz.clock.jump(91)
+    quiz.say("a segment")
+    assert len(quiz.prompts) == 2
+
+
+def test_an_answer_in_another_session_is_not_meant(quiz):
+    quiz.say("a segment", session="kitchen")
+    assert quiz.orders == []
 
 
 def test_after_an_interruption_only_what_was_played_counts_as_said(world):

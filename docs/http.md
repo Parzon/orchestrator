@@ -38,7 +38,7 @@ Connections stay open (HTTP/1.1). A waiting GET that was cut off is simply sent 
   "steps": [{"agent": "server", "name": "Server", "activity": "Looking at the server", "state": "done"}],
   "text": "Everything is fine, and nothing failed since yesterday.", "show": "- The graphics card is at ...",
   "sounds": [{"n": 0, "seconds": 1.3, "text": "Everything is fine,", "kind": "answer"}], "sounds_complete": false,
-  "confirm": null, "problem": null, "lost": "", "more": false, "news": null, "marks": {"decided": 3, "text": 99}
+  "confirm": null, "expects": null, "problem": null, "lost": "", "more": false, "news": null, "marks": {"decided": 3, "text": 99}
 }
 ```
 
@@ -46,6 +46,7 @@ Connections stay open (HTTP/1.1). A waiting GET that was cut off is simply sent 
 - `text` and `sounds` only grow at their end. Sounds have the `kind` `progress` ("One moment."), `answer` or `question`. Play them all, in order. **Not all of `text` is spoken:** two sentences of each agent, then "Say more for the rest." and `more` is true.
 - `kind` becomes `work` when the turn goes on in the background, for example because the model is busy. The app may let go of it: the result comes as news. If the app still follows the turn and plays it, it is not news any more.
 - `confirm` is `{"id", "text", "tap"}`. With `tap: true` only the button counts. `heard` and `text` are untrusted text: escape them. `show` is Markdown.
+- `expects` is the number of seconds for which an agent waits for the owner's next words, or null: a good moment to listen again by itself, once.
 - `marks` are milliseconds from the start of the turn to each stage.
 
 ## A spoken yes

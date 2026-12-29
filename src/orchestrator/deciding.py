@@ -3,6 +3,7 @@
 import logging
 from dataclasses import replace
 
+from orchestrator.builtin import ends_waiting
 from orchestrator.choosing import choose
 from orchestrator.decision import Decision, Exchange, build_messages
 from orchestrator.ledger import Ledger
@@ -10,7 +11,7 @@ from orchestrator.own_words import OwnWords
 from orchestrator.quick import decide_quickly
 from orchestrator.registry import Agent
 from orchestrator.run import OWN, VOICE, Run
-from orchestrator.similarity import best, changes_the_subject
+from orchestrator.similarity import best
 from orchestrator.tools import Manner, Tools
 from orchestrator.turns import Turn, TurnBox
 
@@ -32,7 +33,7 @@ class Decider:
         """Who answers: decided at once when that is certain, else by the model."""
         house = self._tools.house()
         history = self._ledger.history(turn)
-        waiting = None if changes_the_subject(turn.heard) else self._ledger.waiting_agent(turn)
+        waiting = None if ends_waiting(turn.heard) else self._ledger.waiting_agent(turn)
         quick = decide_quickly(turn.heard, house.phrases, house.similarity, bool(history), waiting)
         if quick.tasks:
             log.info("turn %s: %s by %s", turn.id, ", ".join(task.agent for task in quick.tasks), quick.how)

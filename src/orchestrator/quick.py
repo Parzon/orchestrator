@@ -11,6 +11,9 @@ from orchestrator.phrases import PhraseBook
 from orchestrator.similarity import Ranked, Similarity, clear_winner
 
 MOST_PARTS = 4
+LEAST_WORDS_AFTER_A_NAME = 3
+"""While an agent waits for an answer: "Server, client" may be one."""
+
 _JOINT = r"(?:and also|and then|and|also|aur)"
 _HAS_A_JOINT = re.compile(rf"\s{_JOINT}\s", re.IGNORECASE)
 _SPLIT = re.compile(rf"\s*[,.;]\s*{_JOINT}\s+|\s+{_JOINT}\s+|\s*[,;]\s+", re.IGNORECASE)
@@ -33,14 +36,19 @@ class Quick:
 def decide_quickly(
     said: str, phrases: PhraseBook, similarity: Similarity | None, in_a_talk: bool, waiting: str | None = None
 ) -> Quick:
-    """What can be decided at once. `waiting` is an agent that has just asked something: what is said goes to it,
-    unless it is a fixed phrase."""
+    """What can be decided at once. `waiting` is an agent that expects the owner's next words: they go to it, unless
+    another agent is called by its name or by a fixed phrase."""
     ranked = tuple(similarity.rank(said)) if similarity else ()
+    called = phrases.called(said)
+    if called is not None and (waiting is None or len(called[1].split()) >= LEAST_WORDS_AFTER_A_NAME):
+        return Quick((Task(*called),), "name", ranked)
     phrase = phrases.find(said)
     if phrase is not None and not (phrase.is_open and _SECOND_WISH.search(said)):
         return Quick((Task(phrase.agent, said),), "phrase", ranked)
     if waiting is not None:
-        return Quick((Task(waiting, said),), "its own question", ranked)
+        other = phrases.begins_with(said, but_not=waiting)
+        task = Task(other, said) if other else Task(waiting, said, answering=True)
+        return Quick((task,), "beginning" if other else "its own question", ranked)
     winner = clear_winner(said, ranked, in_a_talk)
     if winner is not None:
         return Quick((Task(winner, said),), "similarity", ranked)

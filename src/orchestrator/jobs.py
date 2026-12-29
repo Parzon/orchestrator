@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from typing import Any
 
 from orchestrator.agents import AgentError, Order, Outcome, Stop, StoppedError
 from orchestrator.decision import MOST_REQUEST_CHARACTERS, RESULT_REFERENCE, Task
@@ -69,7 +70,9 @@ class JobRunner:
         try:
             request = self._filled(run, number, ended)
             turn = run.turn
-            order = Order(request, turn.heard, context, None, f"{run.id}-{number}")
+            order = Order(
+                request, turn.heard, context, None, f"{run.id}-{number}", turn.jobs[number].answering
+            )
             self._ask(run, number, turn.jobs[number].agent, order)
         except StoppedError:
             return
@@ -115,9 +118,12 @@ class JobRunner:
             self._add_question(run, number, agent, order, outcome)
             return
         reply = outcome.reply.strip()
-        run.change(
-            lambda turn: _with_job(turn, number, state="done", reply=reply, show=outcome.show, over=True)
-        )
+        ended: dict[str, Any] = {
+            "reply": reply,
+            "show": outcome.show,
+            "expects_seconds": outcome.expects_seconds,
+        }
+        run.change(lambda turn: _with_job(turn, number, state="done", over=True, **ended))
         run.step(agent.id, agent.name, "done")
         run.end_part(number, reply)
 
@@ -139,18 +145,16 @@ class JobRunner:
         run.end_part(number, sentence)
 
 
-def _with_job(
-    turn: Turn, number: int, state: str, reply: str = "", show: str = "", over: bool = False
-) -> Turn:
+def _with_job(turn: Turn, number: int, state: str, over: bool = False, **values: Any) -> Turn:
     """`turn` with one job changed. `over`: the action that the owner agreed to has ended too, in the same step."""
-    job = replace(turn.jobs[number], state=state, reply=reply, show=show)
+    job = replace(turn.jobs[number], **{"state": state, "reply": "", "show": "", **values})
     jobs = (*turn.jobs[:number], job, *turn.jobs[number + 1 :])
     return replace(turn, jobs=jobs, doing=None if over else turn.doing)
 
 
 def jobs_of(tasks: tuple[Task, ...]) -> tuple[Job, ...]:
     """The jobs for what was decided."""
-    return tuple(Job(task.agent, task.request) for task in tasks)
+    return tuple(Job(task.agent, task.request, answering=task.answering) for task in tasks)
 
 
 def apart(

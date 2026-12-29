@@ -20,6 +20,7 @@ from orchestrator.registry import Agent
 MOST_REPLY = 20_000
 MOST_ACTIVITY = 120
 MOST_QUESTION = 300
+MOST_EXPECTED_SECONDS = 600
 MOST_LINE_BYTES = 1024 * 1024
 END_SECONDS = 2.0
 
@@ -37,24 +38,30 @@ class StoppedError(Exception):
 @dataclass(frozen=True)
 class Order:
     """What an agent reads. `confirmed` is the agent's own name of an action the owner has just agreed to. `turn` is
-    the same when the same request is made again after a crash: an agent that saves something uses it as its key."""
+    the same when the same request is made again after a crash: an agent that saves something uses it as its key.
+    `answering`: these are the owner's next words after a reply that expected some."""
 
     request: str
     said: str
     context: str = ""
     confirmed: str | None = None
     turn: str = ""
+    answering: bool = False
 
 
 @dataclass(frozen=True)
 class Outcome:
-    """How a run ended: with a reply, or with a question that must be answered before anything is done."""
+    """How a run ended: with a reply, or with a question that must be answered before anything is done.
+
+    `expects_seconds`: for so long the owner's next words belong to this agent.
+    """
 
     reply: str = ""
     show: str = ""
     question: str = ""
     action: str = ""
     tap: bool = True
+    expects_seconds: float = 0
 
 
 class Stop:
@@ -151,6 +158,7 @@ def _hand_over(program: "subprocess.Popen[bytes]", order: Order) -> None:
         "context": order.context,
         "confirmed": order.confirmed,
         "turn": order.turn,
+        "answering": order.answering,
     }
     try:
         program.stdin.write(json.dumps(message).encode() + b"\n")
@@ -170,8 +178,9 @@ def _listen(program: "subprocess.Popen[bytes]", watch: Callable[[str, str], None
             continue
         if isinstance(event.get("reply"), str):
             show = event.get("show")
+            shown = show[:MOST_REPLY] if isinstance(show, str) else ""
             return Outcome(
-                reply=event["reply"][:MOST_REPLY], show=show[:MOST_REPLY] if isinstance(show, str) else ""
+                event["reply"][:MOST_REPLY], shown, expects_seconds=_expected(event.get("expects"))
             )
         if "confirm" in event:
             return _question(event["confirm"])
@@ -180,6 +189,14 @@ def _listen(program: "subprocess.Popen[bytes]", watch: Callable[[str, str], None
         elif isinstance(event.get("activity"), str):
             watch("activity", " ".join(event["activity"].split())[:MOST_ACTIVITY])
     return None
+
+
+def _expected(value: Any) -> float:
+    """The seconds of {"for_seconds": 90}, at most MOST_EXPECTED_SECONDS; 0 for anything else."""
+    seconds = value.get("for_seconds") if isinstance(value, dict) else None
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float) or not seconds > 0:
+        return 0
+    return float(min(seconds, MOST_EXPECTED_SECONDS))
 
 
 def _question(value: Any) -> Outcome:

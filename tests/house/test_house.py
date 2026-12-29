@@ -292,3 +292,26 @@ def test_what_cannot_be_read_is_said_in_a_sentence(folder):
     with pytest.raises(CannotAnswerError):
         read_order("not json")
     assert places.projects_folder() == folder
+
+
+def test_what_was_left_open_is_answered_with_the_next_words(folder, monkeypatch):
+    asked = last(ideas.answer(Order("save an idea")))
+    assert (asked["reply"], asked["expects"]) == ("What is the idea?", {"for_seconds": 60})
+    assert last(ideas.answer(Order("what if doors could talk", answering=True)))["reply"].startswith(
+        "Saved in the idea box"
+    )
+    last(memory.answer(Order("what about", answering=True)))
+    last(memory.answer(Order("remember the blue box is mine")))
+    last(memory.answer(Order("remember the red box is yours")))
+    context = (
+        "Owner: forget the box\nVoice: "
+        + last(memory.answer(Order("forget the thing about the box")))["reply"]
+    )
+    assert (
+        "blue"
+        in last(memory.answer(Order("the blue one", context=context, answering=True)))["confirm"]["text"]
+    )
+    monkeypatch.setattr(night_shift, "server_state", lambda: {"queues": {"ok": True, "value": QUEUES}})
+    context = "Owner: stop the queue\nVoice: " + last(night_shift.answer(Order("stop the queue")))["reply"]
+    asked = last(night_shift.answer(Order("in box one", context=context, answering=True)))
+    assert asked["confirm"]["id"] == "stop:inbox1"

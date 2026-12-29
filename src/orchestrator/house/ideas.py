@@ -13,7 +13,7 @@ from pathlib import Path
 
 from orchestrator.files import write_atomically
 from orchestrator.house.places import projects_folder
-from orchestrator.house.speaking import CannotAnswerError, Event, Order, counted, reply, serve
+from orchestrator.house.speaking import CannotAnswerError, Event, Order, ask_back, counted, reply, serve
 from orchestrator.phrases import normal
 
 MOST_CHARACTERS = 4000
@@ -42,12 +42,12 @@ class Idea:
 def answer(order: Order) -> Iterator[Event]:
     """Save what was said as an idea, or tell the open ones."""
     folder = projects_folder() / "ideas"
-    if _ASKS.match(normal(order.request)):
+    if _ASKS.match(normal(order.request)) and not order.answering:
         yield reply(*open_ideas(read_ideas(folder), order.request))
         return
     text = idea_text(order.request) or idea_text(order.said)
     if not text:
-        yield reply("What is the idea? Say: new idea, and then the idea.")
+        yield ask_back("What is the idea?")
         return
     yield {"activity": "Writing it down"}
     save(folder, text, order.turn, datetime.now(UTC))

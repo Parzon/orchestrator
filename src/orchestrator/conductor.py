@@ -376,6 +376,7 @@ class Conductor:
             "date": lambda: spoken_date(self._local_time()),
             "help": lambda: spoken_help(self._tools.house().registry.agents),
             "thanks": lambda: "You are welcome.",
+            "never-mind": lambda: "All right.",
             "more": lambda: (spoken[-1].rest if spoken else "") or "That was all.",
             "repeat": lambda: spoken[-1].text if spoken else "I have not said anything yet.",
             "work": lambda: self.ledger.what_is_going_on() or "Nothing is going on in the background.",

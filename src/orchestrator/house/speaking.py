@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+ANSWER_SECONDS = 60
+
 type Event = dict[str, Any]
 
 
@@ -23,6 +25,7 @@ class Order:
     context: str = ""
     confirmed: str | None = None
     turn: str = ""
+    answering: bool = False
 
 
 def read_order(line: str) -> Order:
@@ -39,6 +42,7 @@ def read_order(line: str) -> Order:
         context=str(data.get("context") or ""),
         confirmed=confirmed if isinstance(confirmed, str) else None,
         turn=str(data.get("turn") or ""),
+        answering=data.get("answering") is True,
     )
 
 
@@ -57,6 +61,11 @@ def serve(answer: Callable[[Order], Iterator[Event]]) -> int:
 def reply(text: str, show: str = "") -> Event:
     """The last event: what is spoken, and what the screen shows in addition."""
     return {"reply": text, "show": show} if show else {"reply": text}
+
+
+def ask_back(text: str, show: str = "") -> Event:
+    """A reply that expects an answer: the owner's next words come back to this agent, with `answering` set."""
+    return {**reply(text, show), "expects": {"for_seconds": ANSWER_SECONDS}}
 
 
 def listed(names: Sequence[str]) -> str:

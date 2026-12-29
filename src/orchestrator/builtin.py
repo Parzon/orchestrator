@@ -1,9 +1,10 @@
 """What the voice answers by itself, without a model and without an agent: the time, stop, more, how far is it."""
 
+import re
 from collections.abc import Sequence
 from datetime import datetime
 
-from orchestrator.phrases import Phrase, compile_phrase, core, fits
+from orchestrator.phrases import Phrase, compile_phrase, core, fits, normal
 from orchestrator.registry import Agent
 
 _PATTERNS = {
@@ -26,6 +27,7 @@ _PATTERNS = {
         "repeat [that|it]",
         "(what did you say|pardon|come again|sorry what|once more please|say again)",
     ],
+    "never-mind": ["(never mind|nevermind|leave it|leave that|forget it|nothing|rehne do)"],
     "time": ["[tell me] (what time is it|whats the time|what is the time|the time|time kya hua)"],
     "date": [
         "(what day is it|whats the date|what is the date|what is todays date|whats todays date) [today]"
@@ -53,6 +55,7 @@ FIXED_SENTENCES = (
     "I did not understand, so I take it as a no.",
     "I did not hear anything.",
     "You are welcome.",
+    "All right.",
 )
 """Said often: their sounds are made when the service starts."""
 
@@ -62,6 +65,16 @@ def find_builtin(said: str) -> str | None:
     if not core(said):
         return None
     return next((name for name, phrase in _PHRASES if fits(phrase, said)), None)
+
+
+_TURNS_AWAY = re.compile(
+    r"\b(leave it|leave that|instead|never mind|nevermind|forget it|forget that|enough|quit)\b"
+)
+
+
+def ends_waiting(said: str) -> bool:
+    """Whether the owner turns away from an agent that expects an answer: "stop", or "leave it, tell me the news"."""
+    return find_builtin(said) in ("quiet", "never-mind") or _TURNS_AWAY.search(normal(said)) is not None
 
 
 def spoken_time(moment: datetime) -> str:

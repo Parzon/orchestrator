@@ -62,13 +62,16 @@ class Sound:
 
 @dataclass(frozen=True)
 class Job:
-    """One request to one agent, and how it ended. `reply` and `show` are kept so that a restart loses no result."""
+    """One request to one agent, and how it ended. `reply` and `show` are kept so that a restart loses no result.
+    `answering`: the request is the owner's answer to this agent; `expects_seconds`: how long the next words are."""
 
     agent: str
     request: str
     state: str = "waiting"
     reply: str = ""
     show: str = ""
+    answering: bool = False
+    expects_seconds: float = 0
 
 
 @dataclass(frozen=True)

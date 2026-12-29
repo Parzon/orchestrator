@@ -119,8 +119,12 @@ class PhraseBook:
     def __init__(self, agents: Iterable[Agent]) -> None:
         self._phrases: list[tuple[Phrase, str]] = []
         self._examples: dict[str, str] = {}
+        self._names: list[tuple[re.Pattern[str], str]] = []
         problems: list[str] = []
         for agent in agents:
+            name = re.escape(agent.name.lower().removeprefix("the "))
+            called = rf"(?:hey |ok |okay )?(?:(?:ask|tell) (?:the )?{name}[ ,:]+(?:to |about )?|(?:the )?{name}[,:.] ?)(?=\S)"
+            self._names.append((re.compile(called, re.IGNORECASE), agent.id))
             for example in agent.examples:
                 self._examples.setdefault(core(example), agent.id)
             for pattern in agent.phrases:
@@ -141,3 +145,28 @@ class PhraseBook:
             return None
         phrase, agent_id = max(found, key=lambda pair: pair[0].weight)
         return Found(agent_id, is_open="*" in phrase.pattern and not phrase.is_raw)
+
+    def called(self, said: str) -> tuple[str, str] | None:
+        """The agent that is called by its name, and what it is asked: "Server, how hot is it", "ask the tutor for a
+        hint". A sentence that only begins with the name ("Server sends an answer") calls nobody.
+        """
+        for pattern, agent_id in self._names:
+            found = pattern.match(said.strip())
+            if found:
+                return agent_id, said.strip()[found.end() :]
+        return None
+
+    def begins_with(self, said: str, but_not: str) -> str | None:
+        """The agent, other than `but_not`, whose fixed phrase of two words or more `said` begins with."""
+        words = normal(said).split()
+        for size in range(len(words), 1, -1):
+            beginning = " ".join(words[:size])
+            for phrase, agent_id in self._phrases:
+                if (
+                    agent_id != but_not
+                    and not phrase.is_raw
+                    and "*" not in phrase.pattern
+                    and fits(phrase, beginning)
+                ):
+                    return agent_id
+        return None

@@ -35,7 +35,15 @@ def test_events_on_the_way_and_the_reply(tmp_path):
 def test_the_order_is_whole_and_no_gpu_is_seen(tmp_path):
     code = 'say(reply=json.dumps({**order, "gpu": os.environ["CUDA_VISIBLE_DEVICES"]}))'
     outcome = run(program(tmp_path, code), Order("r", "s", "c", "act", "t-0"))
-    expected = {"request": "r", "said": "s", "context": "c", "confirmed": "act", "turn": "t-0", "gpu": ""}
+    expected = {
+        "request": "r",
+        "said": "s",
+        "context": "c",
+        "confirmed": "act",
+        "turn": "t-0",
+        "gpu": "",
+        "answering": False,
+    }
     assert json.loads(outcome.reply) == expected
 
 
@@ -68,6 +76,21 @@ def test_nothing_runs_on_after_a_question(tmp_path):
 def test_an_end_without_a_reply_is_an_error_with_the_reason(tmp_path, code, why):
     with pytest.raises(AgentError, match=why):
         run(program(tmp_path, code))
+
+
+@pytest.mark.parametrize(
+    ("expects", "seconds"),
+    [
+        ({"for_seconds": 90}, 90),
+        ({"for_seconds": 1e9}, 600),
+        ({"for_seconds": -1}, 0),
+        ({}, 0),
+        ("soon", 0),
+        (None, 0),
+    ],
+)
+def test_a_reply_may_expect_the_next_words(tmp_path, expects, seconds):
+    assert run(program(tmp_path, f"say(reply='Ready?', expects={expects!r})")).expects_seconds == seconds
 
 
 def test_a_program_that_is_not_there():

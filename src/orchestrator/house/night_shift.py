@@ -7,7 +7,16 @@ from collections.abc import Iterator
 from typing import Any
 
 from orchestrator.house.places import run_program, server_state
-from orchestrator.house.speaking import CannotAnswerError, Event, Order, counted, listed, reply, serve
+from orchestrator.house.speaking import (
+    CannotAnswerError,
+    Event,
+    Order,
+    ask_back,
+    counted,
+    listed,
+    reply,
+    serve,
+)
 from orchestrator.phrases import normal
 
 _STOP = re.compile(r"\b(stop|pause|halt|hold|end|cancel|band)\b")
@@ -35,6 +44,10 @@ def answer(order: Order) -> Iterator[Event]:
         raise CannotAnswerError("I cannot read the queues at the moment.")
     queues = state["value"]
     words = normal(order.request)
+    if order.answering and (
+        asked := re.search(r"Which one\? (Active|Stopped) are [^\n]*$", order.context.rstrip())
+    ):
+        words += " stop" if asked.group(1) == "Active" else " resume"
     verb = "stop" if _STOP.search(words) else "resume" if _RESUME.search(words) else None
     yield from (
         question(verb, words, queues) if verb else iter([reply(progress(words, queues), shown(queues))])
@@ -54,7 +67,7 @@ def question(verb: str, words: str, queues: list[dict[str, Any]]) -> Iterator[Ev
         yield reply(f"{other['name']} is {'not stopped' if verb == 'resume' else 'stopped already'}.")
         return
     if queue is None:
-        yield reply(f"Which one? {state.capitalize()} are {listed([queue['name'] for queue in fitting])}.")
+        yield ask_back(f"Which one? {state.capitalize()} are {listed([queue['name'] for queue in fitting])}.")
         return
     left = f"{queue['done']} of {queue['total']} tasks are done"
     yield {
