@@ -387,9 +387,11 @@ class Conductor:
         return answers[name]()
 
     def _be_quiet(self, turn: Turn) -> str:
-        """End the speaking in this session, not the work. The answer to this is silence."""
+        """End what is being spoken in this session. Work in the background goes on and its result is made to be heard
+        as usual. The answer to this is silence."""
         for run in list(self._runs.values()):
-            if run.id != turn.id and run.turn.session == turn.session:
+            other = run.turn
+            if run.id != turn.id and other.session == turn.session and other.kind == "turn":
                 run.speaker.drop()
         return ""
 

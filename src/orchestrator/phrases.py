@@ -114,12 +114,15 @@ class Found:
 
 
 class PhraseBook:
-    """The phrases of all agents. A phrase that cannot be read is left out and named in `problems`."""
+    """The phrases and the examples of all agents. A phrase that cannot be read is left out and named in `problems`."""
 
     def __init__(self, agents: Iterable[Agent]) -> None:
         self._phrases: list[tuple[Phrase, str]] = []
+        self._examples: dict[str, str] = {}
         problems: list[str] = []
         for agent in agents:
+            for example in agent.examples:
+                self._examples.setdefault(core(example), agent.id)
             for pattern in agent.phrases:
                 try:
                     self._phrases.append((compile_phrase(pattern), agent.id))
@@ -128,8 +131,11 @@ class PhraseBook:
         self.problems = tuple(problems)
 
     def find(self, said: str) -> Found | None:
-        """The agent whose phrase `said` is, or None. Of two that fit equally well, the one that stands first
+        """The agent whose example `said` is, word for word, or whose phrase; or None. Of two that fit equally well, the one that stands first
         in the registry: the owner decides by the order of the file."""
+        example_of = self._examples.get(core(said))
+        if example_of is not None:
+            return Found(example_of, is_open=False)
         found = [(phrase, agent_id) for phrase, agent_id in self._phrases if fits(phrase, said)]
         if not found:
             return None
