@@ -49,6 +49,8 @@ FIXED_SENTENCES = (
     "Still working on it.",
     "This needs a tap on the screen.",
     "All right, I will not do it.",
+    "Sorry, yes or no?",
+    "I did not understand, so I take it as a no.",
     "I did not hear anything.",
     "You are welcome.",
 )

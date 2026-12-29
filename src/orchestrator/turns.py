@@ -75,7 +75,8 @@ class Job:
 class Question:
     """An action that waits for the owner's yes. `id` is made here and used once; `action` is the agent's own name for
     it and never leaves the server. `key` is what the agent knows the request by. `sound` is the number of the sound that asks, `heard_at` and `heard_on` when and on
-    which device it was played to its end.
+    which device it was played to its end. `unclear` counts answers that were neither yes nor no; `spoken` is a shorter
+    form that is said instead of `text`.
     """
 
     id: str
@@ -92,6 +93,8 @@ class Question:
     sound: int | None = None
     heard_at: str | None = None
     heard_on: str = ""
+    unclear: int = 0
+    spoken: str = ""
 
 
 @dataclass(frozen=True)

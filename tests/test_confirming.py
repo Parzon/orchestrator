@@ -292,3 +292,57 @@ def test_the_result_of_an_action_that_background_work_asked_for_is_news_again(tm
     (second,) = world.conductor.ledger.news()
     assert second.news > first.news
     assert second.text.endswith("It is published.")
+
+
+def test_a_yes_that_was_heard_wrongly_is_asked_about_without_the_model(world):
+    turn = ask(world, "fan on", speak=True)
+    world.play_all(turn)
+    short = heard(world, "Je.")
+    assert (short.state, short.sounds[-1].text) == ("confirm", "Sorry, yes or no?")
+    assert short.questions[0].text == "Shall I switch the fan on?"
+    assert world.prompts == []
+    world.play_all(short)
+    heard(world, "Yes.")
+    assert world.done == ["fan-on"]
+
+
+def test_two_unclear_answers_are_a_no(world):
+    turn = ask(world, "fan on", speak=True)
+    world.play_all(turn)
+    world.play_all(heard(world, "Je."))
+    end = heard(world, "Jazz hands.")
+    assert (end.state, end.text) == ("done", "I did not understand, so I take it as a no.")
+    assert (world.done, world.prompts) == ([], [])
+    assert not any(t.state == "confirm" for t in world.box.recent())
+
+
+@pytest.mark.parametrize("words", ["Know.", "Now.", "Nah", "Not that", "No, don't!"])
+def test_what_may_have_been_a_no_is_a_no(world, words):
+    world.play_all(ask(world, "fan on", speak=True))
+    assert heard(world, words).text == "All right, I will not do it."
+    assert world.done == []
+
+
+@pytest.mark.parametrize("words", ["yes sir", "Yes fan", "yet", "confirmed", "ja"])
+def test_nothing_that_is_nearly_a_yes_is_a_yes(world, words):
+    world.play_all(ask(world, "fan on", speak=True))
+    assert heard(world, words).state == "confirm"
+    assert world.done == []
+
+
+def test_a_fixed_phrase_or_a_longer_sentence_is_a_new_request_and_the_question_stays(world):
+    turn = ask(world, "fan on", speak=True)
+    world.play_all(turn)
+    assert heard(world, "status").text == "All is well."
+    assert heard(world, "tell me how the weather is").text == "Hello."
+    assert world.box.get(turn.id).state == "confirm"
+    world.clock.jump(700)
+    assert heard(world, "yes").text == "Hello."
+    assert world.done == []
+
+
+def test_an_unclear_answer_to_what_needs_a_tap_points_to_the_screen(world):
+    turn = ask(world, speak=True)
+    world.play_all(turn)
+    assert heard(world, "Je.").text == "This needs a tap on the screen."
+    assert world.box.get(turn.id).state == "confirm"

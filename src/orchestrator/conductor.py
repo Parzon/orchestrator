@@ -228,13 +228,15 @@ class Conductor:
         `speech` is None when the text was typed.
         """
         turn = run.turn
-        reply = self._consent.hear(turn, speech)
+        reply = self._consent.hear(turn, speech, self._is_request)
         if reply is not None and reply.what in ("yes", "no"):
             self._after_reply(run, reply.question, reply.what == "yes")
             return
         if reply is not None:
             if reply.what == "tap":
                 run.end_part(OWN, "This needs a tap on the screen.")
+            if reply.what == "unclear":
+                self._after_reply(run, reply.question, False, "I did not understand, so I take it as a no.")
             return
         name = find_builtin(turn.heard)
         if name is not None:
@@ -301,14 +303,20 @@ class Conductor:
         finally:
             self._work_room.release()
 
-    def _after_reply(self, run: Run, question: Question, yes: bool) -> None:
+    def _is_request(self, said: str) -> bool:
+        """Whether `said` is a fixed phrase, which is a wish of its own also while a question is open."""
+        return find_builtin(said) is not None or self._tools.house().phrases.find(said) is not None
+
+    def _after_reply(
+        self, run: Run, question: Question, yes: bool, words: str = "All right, I will not do it."
+    ) -> None:
         name = self._name(question.agent)
         run.late = run.turn.kind == "work"
         if yes:
             self._do_confirmed(run, question)
         else:
             run.step(question.agent, name, "stopped", "Not done")
-            run.end_part(OWN, "All right, I will not do it.")
+            run.end_part(OWN, words)
 
     def _do_confirmed(self, run: Run, question: Question) -> None:
         """The only place where an action begins that the owner has agreed to."""
@@ -331,7 +339,8 @@ class Conductor:
         news = self.box.next_news_number() if late and (run.text or turn.questions) else turn.news
         steps = tuple(replace(s, state="done") if s.state == "working" else s for s in turn.steps)
         if turn.questions:
-            run.speaker.line(turn.questions[0].text, "question")
+            question = turn.questions[0]
+            run.speaker.line(question.spoken or question.text, "question")
         run.mark("done")
 
         def close(turn: Turn) -> Turn:

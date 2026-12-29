@@ -49,4 +49,4 @@ Connections stay open (HTTP/1.1). A waiting GET that was cut off is simply sent 
 - `marks` are milliseconds from the start of the turn to each stage.
 
 ## A spoken yes
-It counts when all of this is true: the question has `tap: false`; the sound of kind `question` was reported as `ended`; nothing else was said in between; `/api/hear` came with the same `device`, and `started_ms_ago` puts the beginning of the speech after that end. Otherwise the question is asked once more, in the new turn. So an app that does not report what it plays can still confirm with the button.
+It counts when all of this is true: the question has `tap: false`; the sound of kind `question` was reported as `ended`; nothing else was said in between; `/api/hear` came with the same `device`, and `started_ms_ago` puts the beginning of the speech after that end. Otherwise the question is asked once more, in the new turn. While a question is open, one to three words that are neither yes, no nor a fixed phrase bring "Sorry, yes or no?" in a new turn with a new `confirm`; the second time they count as no. So an app that does not report what it plays can still confirm with the button.
