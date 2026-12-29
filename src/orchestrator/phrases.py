@@ -9,8 +9,9 @@ must fit the whole of what was said, as it was written, without regard to capita
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from orchestrator.registry import Agent
 
@@ -123,18 +124,42 @@ class Found:
     is_open: bool
 
 
+@dataclass(frozen=True)
+class Called:
+    """An agent that was called by its name, and what it is asked. `is_sure`: this cannot be a list or a statement that
+    only begins with the name, such as "Server, client"."""
+
+    agent: str
+    request: str
+    is_sure: bool
+
+
+_ASKS = re.compile(
+    r"(?:how|whats?|what's|why|(?:tell|show|give|read) me|remember|forget|stop|pause|resume|save|find)\b",
+    re.IGNORECASE,
+)
+NEARLY_THE_NAME = 0.8
+LEAST_LETTERS = 5
+
+
+def _is_name(words: Sequence[str], name: tuple[str, ...]) -> bool:
+    """Whether `words` are this name, or one that sounds like it: "tudor" is "tutor". Short names must be exact."""
+    heard, meant = "".join(words), "".join(name)
+    if heard == meant:
+        return True
+    return len(meant) >= LEAST_LETTERS and SequenceMatcher(None, heard, meant).ratio() >= NEARLY_THE_NAME
+
+
 class PhraseBook:
     """The phrases and the examples of all agents. A phrase that cannot be read is left out and named in `problems`."""
 
     def __init__(self, agents: Iterable[Agent]) -> None:
         self._phrases: list[tuple[Phrase, str]] = []
         self._examples: dict[str, str] = {}
-        self._names: list[tuple[re.Pattern[str], str]] = []
+        self._names: list[tuple[tuple[str, ...], str]] = []
         problems: list[str] = []
         for agent in agents:
-            name = re.escape(agent.name.lower().removeprefix("the "))
-            called = rf"(?:hey |ok |okay )?(?:(?:ask|tell) (?:the )?{name}[ ,:]+(?:to |about )?|(?:the )?{name}[,:.] ?)(?=\S)"
-            self._names.append((re.compile(called, re.IGNORECASE), agent.id))
+            self._names.append((tuple(normal(agent.name).removeprefix("the ").split()), agent.id))
             for example in agent.examples:
                 self._examples.setdefault(core(example), agent.id)
             for pattern in agent.phrases:
@@ -145,8 +170,8 @@ class PhraseBook:
         self.problems = tuple(problems)
 
     def find(self, said: str) -> Found | None:
-        """The agent whose example `said` is, word for word, or whose phrase; or None. Of two that fit equally well, the one that stands first
-        in the registry: the owner decides by the order of the file."""
+        """The agent whose example `said` is, word for word, or whose phrase; or None. Of two that fit equally well, the
+        one that stands first in the registry: the owner decides by the order of the file."""
         example_of = self._examples.get(core(said))
         if example_of is not None:
             return Found(example_of, is_open=False)
@@ -156,15 +181,37 @@ class PhraseBook:
         phrase, agent_id = max(found, key=lambda pair: exactness(pair[0], said))
         return Found(agent_id, is_open="*" in phrase.pattern and not phrase.is_raw)
 
-    def called(self, said: str) -> tuple[str, str] | None:
-        """The agent that is called by its name, and what it is asked: "Server, how hot is it", "ask the tutor for a
-        hint". A sentence that only begins with the name ("Server sends an answer") calls nobody.
+    def called(self, said: str) -> Called | None:
+        """The agent that is called by its name: "Server, how hot is it", "ask the tutor for a hint".
+
+        Speech recognition often leaves the comma out and writes "Tudor", so what follows the name decides: a question,
+        or a phrase of that agent. A statement that begins with the name ("Server sends an answer") calls nobody.
         """
-        for pattern, agent_id in self._names:
-            found = pattern.match(said.strip())
-            if found:
-                return agent_id, said.strip()[found.end() :]
+        words = list(re.finditer(r"[\w'’]+", said))
+        plain = [normal(word.group()) for word in words]
+        start = 1 if plain[:1] and plain[0] in ("hey", "ok", "okay") else 0
+        is_asked_for = plain[start : start + 1] in (["ask"], ["tell"])
+        start += is_asked_for
+        start += plain[start : start + 1] == ["the"]
+        for name, agent_id in self._names:
+            end = start + len(name)
+            if len(plain) <= end or not _is_name(plain[start:end], name):
+                continue
+            has_mark = said[words[end - 1].end()] in ",:."
+            request = said[words[end].start() :].strip()
+            if is_asked_for:
+                return Called(
+                    agent_id, re.sub(r"^(?:to|about)\s+", "", request, flags=re.IGNORECASE), is_sure=True
+                )
+            is_sure = _ASKS.match(request) is not None or self._is_phrase_of(agent_id, request)
+            if is_sure or (has_mark and tuple(plain[start:end]) == name):
+                return Called(agent_id, request, is_sure)
         return None
+
+    def _is_phrase_of(self, agent_id: str, said: str) -> bool:
+        if self._examples.get(core(said)) == agent_id:
+            return True
+        return any(owner == agent_id and fits(phrase, said) for phrase, owner in self._phrases)
 
     def begins_with(self, said: str, but_not: str) -> str | None:
         """The agent, other than `but_not`, whose fixed phrase of two words or more `said` begins with."""
