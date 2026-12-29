@@ -365,9 +365,8 @@ def test_a_short_word_is_understood_by_its_sound_while_a_question_is_open(world,
     turn = heard(world, written)
     assert (world.done, turn.state) == (["fan-on"] if done else [], "done")
     assert {"yes", "no", "stop"} <= set(world.likely[-1])
-    assert (turn.heard, turn.written) == (
-        ("Yes.", "Je.") if done else (written if written != "Now." else turn.heard, "")
-    )
+    understood = {"Je.": "Yes.", "Now.": "No."}.get(written, written)
+    assert (turn.heard, turn.written) == (understood, "" if understood == written else written)
 
 
 def test_the_sound_of_a_yes_is_still_no_tap(world):

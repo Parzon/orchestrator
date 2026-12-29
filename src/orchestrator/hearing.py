@@ -73,6 +73,8 @@ def understood(heard: Heard, is_asked: bool, is_phrase: Callable[[str], bool]) -
     words = heard.text
     if heard.expected is None or not 1 <= len(normal(words).split()) <= MOST_WORDS or is_phrase(words):
         return words
-    if is_asked and (is_yes(words) or is_no(words) or is_nearly_no(words)):
+    if is_asked and (is_yes(words) or is_no(words)):
+        return words
+    if is_asked and is_nearly_no(words) and not is_no(heard.expected):
         return words
     return f"{heard.expected.capitalize()}."
