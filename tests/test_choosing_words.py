@@ -7,7 +7,7 @@ from orchestrator.decision import Decision, DecisionReader, Exchange, Task, buil
 from orchestrator.own_words import OwnWords, claims_an_action
 from orchestrator.phrases import PatternError, PhraseBook, compile_phrase, core, fits
 from orchestrator.quick import decide_quickly
-from orchestrator.registry import Registry
+from orchestrator.registry import Agent, Registry
 from orchestrator.similarity import Ranked, Similarity, best, clear_winner
 
 SERVER, HOME = agent("server"), agent("home")
@@ -211,3 +211,10 @@ def test_the_models_claim_is_replaced_and_what_follows_is_dropped():
     for piece in ("It is late", ". I have se", "t the alarm. Sleep", " well!"):
         words.feed(piece)
     assert words.finish() == "It is late. I cannot do that yet." == "".join(said)
+
+
+def test_an_example_word_for_word_wins_at_once():
+    day = Agent("day", "Day", ("false",), "x", ("Tell me more about the second item.",))
+    book = PhraseBook([agent("ideas", "tell me *"), day])
+    assert book.find("tell me more about the second item, please").agent == "day"
+    assert book.find("tell me more about the third item").agent == "ideas"

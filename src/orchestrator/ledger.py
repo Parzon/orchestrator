@@ -10,6 +10,9 @@ MOST_HISTORY = 5
 HISTORY_HOURS = 2
 MOST_ENDED_WORK = 20
 CLAIM_SECONDS = 20
+SHOWN_MINUTES = 10
+"""How long a result without sound is offered after a device has first seen it."""
+
 QUESTION_MINUTES = 10
 """How long an agent that asked something gets the next words. The Tutor wants the owner to think."""
 
@@ -22,10 +25,22 @@ class Ledger:
 
     def news(self, after: int = 0) -> list[Turn]:
         """Results that nobody has heard yet, with a number above `after`, oldest first."""
-        found = [
-            t for t in self._box.recent() if t.news is not None and t.news > after and t.played_at is None
-        ]
-        return sorted(found, key=lambda turn: turn.news or 0)
+        new = [t for t in self._box.recent() if t.news is not None and t.news > after and t.played_at is None]
+        return sorted((t for t in new if not self._was_only_shown(t)), key=lambda turn: turn.news or 0)
+
+    def offer(self, turns: list[Turn]) -> None:
+        """Note that these results were given to a device."""
+        now = self._box.now()
+        for turn in turns:
+            if turn.offered_at is None:
+                self._box.change(turn.id, lambda t: replace(t, offered_at=t.offered_at or now))
+
+    def _was_only_shown(self, turn: Turn) -> bool:
+        """Whether this result has no sound, so that no device can ever say it was played, and was offered a while ago.
+        Without this it would stay open for ever."""
+        if turn.offered_at is None or turn.sounds or not turn.sounds_complete:
+            return False
+        return self._box.clock() - read_time(turn.offered_at) > timedelta(minutes=SHOWN_MINUTES)
 
     def work(self) -> list[Turn]:
         """Work in the background: what goes on or waits for the owner, and the last ones that ended."""

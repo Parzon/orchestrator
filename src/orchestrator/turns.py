@@ -103,7 +103,8 @@ class Turn:
     request that arrives twice is one turn. `answered` are the
     questions that were taken out, with the yes or no. `doing` is an action the owner agreed to and that has begun: it is never begun a second time.
 
-    `news` is the number of the result for /api/news; `claimed_by` is the device that is about to play it, `played_at`
+    `news` is the number of the result for /api/news; `offered_at` is when it was first given to a device,
+    `claimed_by` the device that is about to play it, `played_at`
     when one began to, and `played_to` the last sound that was begun. `lost` says what a crash did to work that had
     begun: "lost", or "unknown" when an action may have been done. `rest` is what was not spoken because the answer was long. `marks` are the milliseconds from the
     start of the turn to each stage.
@@ -134,6 +135,7 @@ class Turn:
     news: int | None = None
     played_at: str | None = None
     played_to: int | None = None
+    offered_at: str | None = None
     claimed_by: str = ""
     claimed_at: str | None = None
     lost: str = ""

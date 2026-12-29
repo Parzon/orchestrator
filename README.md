@@ -23,7 +23,27 @@ The graphics card is at 86 degrees, which is warm, and 92 percent busy.
 
 ## How fast, how good
 
-MEASURED
+Measured on 29 December 2026 on one server (24 cores, one GPU) while ten other builders kept it busy: load average 25 to 50, and never a free place at the language model.
+
+**Choosing the right agent.** 133 spoken-style requests with ten agents to choose from: Indian English, half sentences, corrections, two wishes in one sentence, things nobody can do, a television. They were written together with the examples by the same author, so expect less in real use. Everything was tuned on one half; this is the other one, 66 requests:
+
+| Way of choosing | Decides | Right |
+|---|---|---|
+| Fixed phrases alone | 8 | 8 |
+| Similarity alone, when it is clear | 26 | 25 |
+| Phrases, then similarity (no language model) | 28 | 27 |
+| The closest example, always | 66 | 46 |
+| **All three, as built** | **66** | **61** |
+
+Of the five mistakes four asked a wrong agent and one forgot the second of two. No question back was needless. The tuning half: 63 of 65.
+
+**From the end of speech to the first sound**, with real speech sent to the service (`evaluation/speed.py`). "Answer" is the first sound that is not "One moment":
+
+SPEED
+
+Of that, hearing takes 0.15 to 0.5 s, choosing 5 ms, the agent 0.1 to 0.25 s, and making the first sound 0.3 to 0.85 s: speech on a busy processor is most of it. A sentence that was spoken before is there at once: 0.12 to 0.35 s in all.
+
+**When the language model is needed** its own work takes 1.4 s (median), because its answer is begun for it and it does not think first. That day it had to stand in line for 24 to 33 s before. After two seconds the voice says so, and the answer comes later.
 
 ## Run it
 

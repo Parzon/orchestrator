@@ -156,6 +156,7 @@ class Site:
         end = time.monotonic() + seconds
         while not (found := self.conductor.ledger.news(after)) and time.monotonic() < end:
             self.conductor.box.wait_for_change(end - time.monotonic())
+        self.conductor.ledger.offer(found)
         items = [news_view(turn) for turn in found]
         return {"items": items, "last": items[-1]["n"] if items else after}
 

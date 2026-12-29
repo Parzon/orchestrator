@@ -216,6 +216,30 @@ def test_quiet_ends_the_speaking_and_not_the_work(world):
     assert (turn.state, turn.text, turn.sounds) == ("done", "All is well.", ())
 
 
+def test_quiet_leaves_work_in_the_background_its_voice(world):
+    ready = threading.Event()
+    world.answers["post"] = waits_for(ready, "The post is written.")
+    world.say("write a post", speak=True)
+    world.say("quiet", speak=True)
+    ready.set()
+    work = world.end(world.conductor.ledger.work()[0])
+    assert [sound.text for sound in work.sounds] == ["Post, about your question.", "The post is written."]
+
+
+def test_a_result_without_sound_is_not_offered_for_ever(world):
+    world.answers["post"] = lambda *_: "Written."
+    world.say("write a post")
+    world.end(world.conductor.ledger.work()[0])
+    ledger = world.conductor.ledger
+    world.clock.jump(5000)
+    assert len(ledger.news()) == 1  # nobody has seen it yet
+    ledger.offer(ledger.news())
+    world.clock.jump(300)
+    assert len(ledger.news()) == 1
+    world.clock.jump(400)
+    assert ledger.news() == []
+
+
 def test_how_far_is_it_and_stop_the_job(world):
     world.answers["post"] = waits_for(threading.Event())
     assert world.say("how far is it").text == "Nothing is going on in the background."
