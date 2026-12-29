@@ -47,7 +47,8 @@ flowchart TB
   service --> recovery --> conductor
   web --> guard & pages & views
   conductor --> deciding & jobs & consent & ledger & run
-  deciding --> phrases & similarity & choosing --> decision
+  deciding --> quick & choosing --> decision
+  quick --> phrases & similarity
   similarity --> meaning
   jobs --> agents
   consent --> questions
@@ -62,10 +63,11 @@ flowchart TB
 | `phrases` | Recognise fixed phrases | `registry` | yes |
 | `meaning` | Sentence to vector, on the CPU | | loads a file |
 | `similarity` | Choose by closeness to the examples, or say who comes into question | `meaning`, `phrases` | yes |
+| `quick` | Phrase, similarity or parts of a sentence: what is certain without the model | `phrases`, `similarity`, `decision` | yes |
 | `decision` | The prompt, the JSON shape, and checking what the model wrote | `registry` | yes |
 | `model` | One call to the language model, piece by piece, that can be broken off | | network |
 | `choosing` | Do not let the owner wait for a model that is busy | `decision` | a thread |
-| `deciding` | Phrase, then similarity, then model | the five above, `tools` | no |
+| `deciding` | At once when it is certain, else by the model; every choice is logged | `quick`, `choosing`, `tools` | no |
 | `builtin` | What needs nobody: time, more, quiet, how far is it | `phrases` | yes |
 | `agents` | Run one agent program, stop it with everything it started | `registry` | processes |
 | `jobs` | Several agents at once; results into later requests; failures stay apart | `agents`, `questions`, `run` | threads |

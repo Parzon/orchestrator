@@ -102,7 +102,7 @@ class JobRunner:
                 run.say(number, text)
 
         run.change(lambda turn: _with_job(turn, number, state="working"))
-        run.step(agent.id, agent.name, "working")
+        run.step(agent.id, agent.name, "working", "")
         try:
             outcome = self.run_agent(agent, order, watch, run.stop)
         except AgentError as error:

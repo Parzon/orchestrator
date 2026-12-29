@@ -10,6 +10,8 @@ MOST_HISTORY = 5
 HISTORY_HOURS = 2
 MOST_ENDED_WORK = 20
 CLAIM_SECONDS = 20
+QUESTION_MINUTES = 10
+"""How long an agent that asked something gets the next words. The Tutor wants the owner to think."""
 
 
 class Ledger:
@@ -46,6 +48,16 @@ class Ledger:
             if t.heard and read_time(t.at) >= oldest and (t.kind == "turn" or t.played_at)
         ]
         return found[-MOST_HISTORY:]
+
+    def waiting_agent(self, turn: Turn) -> str | None:
+        """The agent whose answer to the turn before ended with a question: what is said next is meant for it."""
+        before = [t for t in self.before(turn) if t.kind == "turn"]
+        if not before or before[-1].state != "done" or len(before[-1].jobs) != 1:
+            return None
+        last = before[-1]
+        is_recent = self._box.clock() - read_time(last.changed_at) <= timedelta(minutes=QUESTION_MINUTES)
+        asks = last.jobs[0].state == "done" and last.jobs[0].reply.rstrip().endswith("?")
+        return last.jobs[0].agent if is_recent and asks else None
 
     def context(self, turn: Turn) -> str:
         """`history` as text for an agent."""

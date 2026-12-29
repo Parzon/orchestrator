@@ -27,8 +27,13 @@ STATES = (*LIVE, "confirm", "done", "failed", "stopped")
 KINDS = ("turn", "work")
 DAYS_IN_MEMORY = 14
 MOST_IN_MEMORY = 2000
+KEYS_HOURS = 24
 
 log = logging.getLogger(__name__)
+
+
+class OtherContentError(ValueError):
+    """The same key came with other content. str() says so."""
 
 
 class UnknownTurnError(Exception):
@@ -91,7 +96,9 @@ class Question:
 
 @dataclass(frozen=True)
 class Turn:
-    """One turn. `doing` is an action the owner agreed to and that has begun: it is never begun a second time.
+    """One turn. `key` is the client's own name for it and `content` the hash of what came with it, so that a
+    request that arrives twice is one turn. `answered` are the
+    questions that were taken out, with the yes or no. `doing` is an action the owner agreed to and that has begun: it is never begun a second time.
 
     `news` is the number of the result for /api/news; `claimed_by` is the device that is about to play it, `played_at`
     when one began to, and `played_to` the last sound that was begun. `lost` says what a crash did to work that had
@@ -106,6 +113,8 @@ class Turn:
     kind: str = "turn"
     version: int = 1
     changed_at: str = ""
+    key: str = ""
+    content: str = ""
     speak: bool = False
     heard: str = ""
     jobs: tuple[Job, ...] = ()
@@ -116,6 +125,7 @@ class Turn:
     sounds_complete: bool = False
     questions: tuple[Question, ...] = ()
     doing: Question | None = None
+    answered: tuple[tuple[str, bool], ...] = ()
     problem: str | None = None
     attempts: int = 0
     news: int | None = None
@@ -153,6 +163,7 @@ def turn_from_json(data: Any) -> Turn:
             "sounds": tuple(Sound(**sound) for sound in data["sounds"]),
             "questions": tuple(Question(**question) for question in data["questions"]),
             "doing": Question(**data["doing"]) if data["doing"] else None,
+            "answered": tuple((str(question), bool(yes)) for question, yes in data["answered"]),
             "marks": tuple((str(name), int(number)) for name, number in data["marks"]),
         }
     )
@@ -180,11 +191,33 @@ class TurnBox:
         """The present as text."""
         return iso_time(self.clock())
 
-    def start(self, session: str, state: str, **values: Any) -> Turn:
+    def new_id(self) -> str:
+        """The id for a turn that begins now."""
+        return f"{self.clock().astimezone(UTC):%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
+
+    def with_key(self, key: str, content: str) -> Turn | None:
+        """The turn that a client has begun with this key, or None. "" is no key. Raises OtherContentError when the key
+        came with something else."""
+        with self._changed:
+            found = next((t for t in self._turns.values() if key and t.key == key), None)
+        if found is not None and found.content != content:
+            raise OtherContentError("this key was used for something else")
+        return found
+
+    def start_once(
+        self, session: str, state: str, key: str, content: str, **values: Any
+    ) -> tuple[Turn, bool]:
+        """The turn with this key, and whether it is new. Key and turn are written in one step."""
+        with self._changed:
+            known = self.with_key(key, content)
+            if known is not None:
+                return known, False
+            return self.start(session, state, key=key, content=content, **values), True
+
+    def start(self, session: str, state: str, turn_id: str = "", **values: Any) -> Turn:
         """A new turn, on disk when this returns."""
-        moment = self.clock().astimezone(UTC)
-        turn_id = f"{moment:%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
-        at = iso_time(moment)
+        turn_id = turn_id or self.new_id()
+        at = self.now()
         turn = Turn(id=turn_id, session=session, at=at, changed_at=at, state=state, **values)
         with self._changed:
             self._write(turn)
@@ -265,10 +298,17 @@ class TurnBox:
                     self._last_news = max(self._last_news, turn.news or 0)
 
     def _forget_old(self) -> None:
-        """Keep memory small. What is still going on or not yet heard stays."""
+        """Keep memory small. What is still going on or not yet heard stays, and so does the last day: a client may
+        repeat a request that long."""
         spare = len(self._turns) - MOST_IN_MEMORY
+        yesterday = iso_time(self.clock() - timedelta(hours=KEYS_HOURS))
         for turn in self.recent()[: max(spare, 0)]:
-            if not turn.is_live and turn.state != "confirm" and (turn.news is None or turn.played_at):
+            if (
+                turn.at < yesterday
+                and not turn.is_live
+                and turn.state != "confirm"
+                and (turn.news is None or turn.played_at)
+            ):
                 del self._turns[turn.id]
 
 

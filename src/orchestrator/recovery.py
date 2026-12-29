@@ -8,6 +8,7 @@ because the owner may have gone away.
 import logging
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 from orchestrator.conductor import Conductor
 from orchestrator.run import OWN, Run
@@ -23,12 +24,23 @@ log = logging.getLogger(__name__)
 def resume(conductor: Conductor) -> int:
     """Take up every turn that was cut off. Called once, before the first request. Returns how many go on."""
     count = 0
+    conductor.remove_strays()
     for turn in conductor.box.recent():
         if turn.is_live:
             count += _resume(conductor, turn)
         elif not turn.sounds_complete:
             conductor.box.change(turn.id, lambda turn: replace(turn, sounds_complete=True))
+            _tell_later(conductor, turn)
     return count
+
+
+def _tell_later(conductor: Conductor, turn: Turn) -> None:
+    """An answer that was ready but not all spoken when the server stopped becomes news, unless a device had begun to
+    play it."""
+    is_recent = conductor.box.clock() - read_time(turn.at) <= timedelta(minutes=STILL_WANTED_MINUTES)
+    if turn.speak and turn.state == "done" and turn.text and turn.played_at is None and is_recent:
+        news = turn.news or conductor.box.next_news_number()
+        conductor.box.change(turn.id, lambda turn: replace(turn, news=news))
 
 
 def _resume(conductor: Conductor, turn: Turn) -> bool:
@@ -52,8 +64,8 @@ def _resume(conductor: Conductor, turn: Turn) -> bool:
         for job in turn.jobs
     )
     lost = "lost" if cut_off else ""
-    fresh = {"jobs": jobs, "lost": lost, "text": "", "sounds": (), "sounds_complete": False}
-    again = conductor.box.change(turn.id, lambda t: replace(t, attempts=t.attempts + 1, **fresh))  # type: ignore[arg-type]
+    fresh: dict[str, Any] = {"jobs": jobs, "lost": lost, "text": "", "sounds": (), "sounds_complete": False}
+    again = conductor.box.change(turn.id, lambda t: replace(t, attempts=t.attempts + 1, **fresh))
 
     def go_on(run: Run) -> None:
         run.late = True
@@ -89,10 +101,10 @@ def _give_up(conductor: Conductor, turn: Turn, words: str, lost: str = "lost") -
         steps = tuple(
             replace(s, state="failed") if s.state in ("waiting", "working") else s for s in turn.steps
         )
-        values = {"text": text, "steps": steps, "news": conductor.box.next_news_number()}
+        values: dict[str, Any] = {"text": text, "steps": steps, "news": conductor.box.next_news_number()}
         values["problem"] = "cut off when the server stopped"
         ended = replace(turn, state="failed", lost=lost, doing=None, questions=())
-        return replace(ended, sounds=(), sounds_complete=False, **values)  # type: ignore[arg-type]
+        return replace(ended, sounds=(), sounds_complete=False, **values)
 
     def read_out(run: Run) -> None:
         run.first_word.set()

@@ -5,6 +5,7 @@ from helpers import agent
 
 from orchestrator.decision import Decision, DecisionReader, Exchange, Task, build_messages, check_decision
 from orchestrator.phrases import PatternError, PhraseBook, compile_phrase, core, fits
+from orchestrator.quick import decide_quickly
 from orchestrator.registry import Registry
 from orchestrator.similarity import Ranked, Similarity, best, clear_winner
 
@@ -38,12 +39,22 @@ def test_little_words_alone_are_kept():
     assert core("Hey, um, okay lights please") == "lights"
 
 
-def test_the_more_exact_phrase_wins_and_a_draw_is_nobody():
+def test_the_more_exact_phrase_wins_and_in_a_draw_the_first_agent():
     book = PhraseBook(
         [agent("a", "stop *"), agent("b", "stop the queue *"), agent("c", "bye"), agent("d", "bye")]
     )
-    assert book.find("stop the queue docs") == "b"
-    assert book.find("bye") is None
+    assert book.find("stop the queue docs").agent == "b"
+    assert book.find("bye").agent == "c"
+
+
+def test_an_agent_may_bring_regular_expressions():
+    book = PhraseBook(
+        [agent("home", r"(?=.*\blight\b)(?:(?:the|hall|light|off)\b ?)+[.!]?"), agent("bad", r"(\b")]
+    )
+    assert book.find("The hall light off!").agent == "home"
+    assert book.find("the hall light off now") is None
+    assert book.find("light " * 100) is None
+    assert len(book.problems) == 1
 
 
 def ranked(*scores):
@@ -117,3 +128,43 @@ def test_the_prompt_begins_the_same_and_words_cannot_open_a_new_message():
     assert first[0]["content"][:same] == second[0]["content"][:same]
     assert "<|" not in second[1]["content"]
     assert len(second[1]["content"]) < 400
+
+
+class Nearest:
+    """A similarity that knows some sentences by heart."""
+
+    def __init__(self, **known: str) -> None:
+        self.known = {name.replace("_", " "): agent_id for name, agent_id in known.items()}
+
+    def rank(self, said):
+        return ranked((self.known.get(said, "self"), 0.9), ("other", 0.5))
+
+
+BOOK = PhraseBook([agent("ideas", "save *"), agent("server", "status"), agent("home", "lights off")])
+
+
+@pytest.mark.parametrize(
+    ("said", "tasks", "how"),
+    [
+        ("status", [("server", "status")], "phrase"),
+        ("save a lamp", [("ideas", "save a lamp")], "phrase"),
+        ("save a lamp and tell me what the ideas are", [], "parts"),
+        ("any headlines", [("day", "any headlines")], "similarity"),
+        ("lights off and any headlines", [("home", "lights off"), ("day", "any headlines")], "parts"),
+        (
+            "lights off, fan off and status",
+            [("home", "lights off and fan off"), ("server", "status")],
+            "parts",
+        ),
+        ("lights off, status", [], "parts"),
+        ("lights off and sing a song", [], "parts"),
+    ],
+)
+def test_what_is_certain_is_decided_without_the_model(said, tasks, how):
+    quick = decide_quickly(said, BOOK, Nearest(any_headlines="day", fan_off="home"), in_a_talk=False)
+    assert ([(task.agent, task.request) for task in quick.tasks], quick.how) == (tasks, how)
+
+
+def test_an_agent_that_waits_for_an_answer_gets_it_but_a_phrase_goes_first():
+    assert decide_quickly("the keys", BOOK, None, True, "tutor").tasks == (Task("tutor", "the keys"),)
+    assert decide_quickly("status", BOOK, None, True, "tutor").tasks == (Task("server", "status"),)

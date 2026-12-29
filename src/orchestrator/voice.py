@@ -1,11 +1,13 @@
 """Speech, from the service of cpu-voice: sound to text and text to sound. Speech runs on the CPU, never here."""
 
 import json
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from functools import lru_cache
 from threading import Lock
 
 HEAR_SECONDS = 120.0
@@ -91,3 +93,14 @@ def _sentence(error: urllib.error.HTTPError) -> str:
     except (OSError, ValueError, AttributeError):
         said = None
     return str(said)[:200] if said else f"the speech service answered {error.code}"
+
+
+@lru_cache(maxsize=MOST_KEPT)
+def as_opus(wav: bytes) -> bytes:
+    """`wav` as Ogg Opus, a tenth of the size, for slow links. Raises VoiceError."""
+    command = ["ffmpeg", "-v", "error", "-i", "-", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "-"]
+    try:
+        done = subprocess.run(command, input=wav, capture_output=True, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise VoiceError("the sound cannot be made small") from error
+    return done.stdout

@@ -1,6 +1,8 @@
 """The service over a real socket, as an app sees it."""
 
+import http.client
 import json
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -89,6 +91,37 @@ def test_a_get_with_a_version_waits_until_something_is_newer(app, world):
     assert turn["state"] == "done"
 
 
+def test_a_client_that_goes_away_while_it_waits_does_no_harm(app, world):
+    ready = threading.Event()
+    world.answers["server"] = waits_for(ready)
+    said = f"/api/say?key={'ab' * 16}"
+    status, turn = app.call(said, {"text": "status"})
+    assert status == 201
+    port = int(app.home.rsplit(":", 1)[1])
+    for path in (
+        f"/api/turns/{turn['id']}?after=99",
+        f"/api/turns/{turn['id']}/sounds/0?wait=20",
+        "/api/news?after=0",
+    ):
+        with socket.create_connection(("127.0.0.1", port)) as link:
+            link.sendall(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+    status, again = app.call(said, {"text": "status"})
+    assert (status, again["id"]) == (200, turn["id"])
+    assert app.call(said, {"text": "write"})[0] == 409
+    assert app.call("/api/say?key=k-1", {"text": "status"})[0] == 400
+    ready.set()
+    assert app.finish(again)["text"] == "Done."
+
+
+def test_a_sound_may_be_asked_for_before_it_exists(app, world):
+    ready = threading.Event()
+    world.answers["server"] = waits_for(ready)
+    _, turn = app.call("/api/say", {"text": "status", "speak": True})
+    threading.Timer(0.1, ready.set).start()
+    assert app.call(f"/api/turns/{turn['id']}/sounds/0?wait=5", raw=True) == (200, b"wav of Done.")
+    assert app.call(f"/api/turns/{turn['id']}/sounds/1?wait=5")[0] == 404
+
+
 def test_the_agents_own_name_of_an_action_stays_inside(app, world):
     from orchestrator.agents import Outcome
 
@@ -145,6 +178,20 @@ def test_the_app_is_served_and_nothing_outside_its_folder(app):
 )
 def test_a_foreign_page_cannot_ask(app, headers, status):
     assert app.call("/api/say", {"text": "status"}, **headers)[0] == status
+
+
+def test_a_connection_stays_open_unless_a_body_was_left(app):
+    connection = http.client.HTTPConnection(app.home.removeprefix("http://"))
+    headers = {"Origin": app.home, "X-Orchestrator": "1", "Content-Type": "application/json"}
+    for _ in range(3):
+        connection.request("POST", "/api/say", b'{"text": "status"}', headers)
+        answer = connection.getresponse()
+        assert (answer.status, answer.will_close) == (201, False)
+        answer.read()
+    connection.request("POST", "/api/say", b'{"text": "status"}', {**headers, "Origin": "http://evil"})
+    answer = connection.getresponse()
+    assert (answer.status, answer.will_close) == (403, True)
+    connection.close()
 
 
 def test_the_name_of_the_private_network_is_allowed(app):

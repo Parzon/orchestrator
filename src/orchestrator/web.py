@@ -17,9 +17,9 @@ from orchestrator.guard import check_request
 from orchestrator.pages import page
 from orchestrator.questions import Speech
 from orchestrator.registry import Registry
-from orchestrator.turns import UnknownTurnError
+from orchestrator.turns import OtherContentError, UnknownTurnError
 from orchestrator.views import agent_view, job_view, news_view, turn_view
-from orchestrator.voice import Spoken, VoiceError
+from orchestrator.voice import Spoken, VoiceError, as_opus
 
 JSON_TYPE = "application/json; charset=utf-8"
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -30,6 +30,7 @@ _NEWS = re.compile(r"/api/news/([0-9]{1,16})/(played|claim)")
 STATUS_OF_ERROR: dict[type[Exception], int] = {
     UnknownTurnError: 404,
     NotOpenError: 409,
+    OtherContentError: 409,
     RequestError: 400,
     BusyError: 429,
 }
@@ -106,7 +107,7 @@ class Site:
     def _get(self, path: str, query: dict[str, str]) -> Answer:
         found = _TURN.fullmatch(path)
         if found and found[3] is not None:
-            return self._sound(found[1], int(found[3]))
+            return self._sound(found[1], int(found[3]), query)
         if found:
             turn = self.conductor.box.wait(found[1], _number(query, "after"), _seconds_to_wait(query))
             return as_json(turn_view(turn))
@@ -130,16 +131,24 @@ class Site:
         items = [news_view(turn) for turn in found]
         return {"items": items, "last": items[-1]["n"] if items else after}
 
-    def _sound(self, turn_id: str, number: int) -> Answer:
-        """A sound is made again when it is not in memory any more, for example after a restart."""
-        sounds = self.conductor.box.get(turn_id).sounds
+    def _sound(self, turn_id: str, number: int, query: dict[str, str]) -> Answer:
+        """A sound, as WAV or with `as=opus` as Ogg Opus, waiting up to `wait` seconds for one that is still to come: that saves a client far away a round trip.
+        It is made again when it is not in memory any more, for example after a restart."""
+        end = time.monotonic() + min(_number(query, "wait"), MOST_WAIT_SECONDS)
+        turn = self.conductor.box.get(turn_id)
+        while number >= len(turn.sounds) and not turn.sounds_complete and time.monotonic() < end:
+            turn = self.conductor.box.wait(turn_id, turn.version, end - time.monotonic())
+        sounds = turn.sounds
         if number >= len(sounds):
             raise _RefusedError(404, "there is no sound with this number")
         try:
             wav = self.speak(sounds[number].text).wav
+            small = query.get("as") == "opus"
+            sound = as_opus(wav) if small else wav
         except VoiceError as error:
             raise _RefusedError(503, str(error)) from error
-        return Answer(200, "audio/wav", wav, (("Cache-Control", "private, max-age=3600"),))
+        kind = "audio/ogg; codecs=opus" if small else "audio/wav"
+        return Answer(200, kind, sound, (("Cache-Control", "private, max-age=3600"),))
 
     def _post(self, path: str, query: dict[str, str], request: Request) -> Answer:
         try:
@@ -150,8 +159,9 @@ class Site:
             return self._hear(raw, query, request.headers["content-type"])
         body = _object(raw)
         if path == "/api/say":
-            turn = self.conductor.say(_text(body, "text"), _session(body), _flag(body, "speak", False))
-            return as_json(turn_view(turn), 201)
+            speak = _flag(body, "speak", False)
+            turn, is_new = self.conductor.say(_text(body, "text"), _session(body), speak, _key(query))
+            return as_json(turn_view(turn), 201 if is_new else 200)
         news = _NEWS.fullmatch(path)
         if news:
             return self._change_news(int(news[1]), news[2], body)
@@ -163,7 +173,7 @@ class Site:
         turn_id = self.conductor.ledger.turn_of_news(number).id
         if what == "played":
             return self._played(turn_id, body)
-        if not self.conductor.ledger.claim(turn_id, _device(body)):
+        if not self.conductor.ledger.claim(turn_id, _name(body, "device")):
             raise _RefusedError(409, "another device reads this out, or it was heard already")
         return as_json({"claimed": True, "turn": turn_id})
 
@@ -182,17 +192,17 @@ class Site:
             began = self.conductor.box.clock() - timedelta(
                 milliseconds=min(_number(query, "started_ms_ago"), 600_000)
             )
-            speech = Speech(began, _device(query))
-        return as_json(
-            turn_view(self.conductor.hear(sound, content_type, _session(query), speak, speech)), 201
-        )
+            speech = Speech(began, _name(query, "device"))
+        session, key = _session(query), _key(query)
+        turn, is_new = self.conductor.hear(sound, content_type, session, speak, speech, key)
+        return as_json(turn_view(turn), 201 if is_new else 200)
 
     def _played(self, turn_id: str, body: dict[str, Any]) -> Answer:
         event = _text(body, "event")
         number = body.get("n")
         if event not in ("started", "ended") or (number is not None and type(number) is not int):
             raise _RefusedError(400, 'the body must look like {"n": 0, "event": "started" or "ended"}')
-        self.conductor.ledger.played(turn_id, number, event, _device(body))
+        self.conductor.ledger.played(turn_id, number, event, _name(body, "device"))
         return as_json({"ok": True})
 
 
@@ -236,11 +246,20 @@ def _session(values: Mapping[str, Any]) -> str:
     return session
 
 
-def _device(values: Mapping[str, Any]) -> str:
-    device = values.get("device", "")
-    if not isinstance(device, str) or (device and not SESSION.fullmatch(device)):
-        raise _RefusedError(400, "device must be 1 to 64 letters, digits, - or _")
-    return device
+def _key(query: Mapping[str, str]) -> str:
+    """The client's name for this request, "" when it gives none."""
+    key = query.get("key", "").lower()
+    if key and not re.fullmatch(r"[0-9a-f]{32}", key):
+        raise _RefusedError(400, "key must be 32 hexadecimal digits")
+    return key
+
+
+def _name(values: Mapping[str, Any], what: str) -> str:
+    """The client's name of itself; "" when it gives none."""
+    name = values.get(what) or ""
+    if not isinstance(name, str) or (name and not SESSION.fullmatch(name)):
+        raise _RefusedError(400, f"{what} must be 1 to 64 letters, digits, - or _")
+    return name
 
 
 def _seconds_to_wait(query: Mapping[str, str]) -> float:

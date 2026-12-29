@@ -110,6 +110,7 @@ def make_service(settings: Settings) -> VoiceDoor:
         return {
             "ok": True,
             "program": "orchestrator",
+            "remembers_keys": True,
             "version": __version__,
             "agents": len(registry.agents),
             "registry_problems": list(registry.problems) + list(house().phrases.problems),
@@ -121,13 +122,14 @@ def make_service(settings: Settings) -> VoiceDoor:
     hosts = allowed_hosts(settings.port, settings.extra_hosts)
     site = Site(conductor, lambda: house().registry, voice.speak, health, settings.web, hosts)
     door = VoiceDoor(site, settings.port)
-    threading.Thread(target=_warm_up, args=(voice,), name="warm-up", daemon=True).start()
+    threading.Thread(target=_warm_up, args=(house, voice), name="warm-up", daemon=True).start()
     log.info("taken up again after a restart: %d", resume(conductor))
     return door
 
 
-def _warm_up(voice: Voice) -> None:
-    """Make the sentences that are said often, so that they are there at once."""
+def _warm_up(house: HouseFile, voice: Voice) -> None:
+    """Read the registry, and make the sentences that are said often, so that they are there at once."""
+    house()
     for sentence in (*FIXED_SENTENCES, MORE):
         try:
             voice.speak(sentence)

@@ -5,16 +5,18 @@ after a crash what was going on. An action that needs the owner's yes begins in 
 and only when `Consent` has noted it in the turn.
 """
 
+import hashlib
 import logging
 import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from orchestrator.agents import StoppedError
 from orchestrator.builtin import find_builtin, spoken_date, spoken_help, spoken_time
-from orchestrator.consent import Consent
+from orchestrator.consent import Consent, NotOpenError
 from orchestrator.deciding import Decider
 from orchestrator.decision import Decision, Task
 from orchestrator.files import write_atomically
@@ -72,37 +74,65 @@ class Conductor:
 
     # What the owner can do
 
-    def say(self, text: str, session: str, speak: bool) -> Turn:
-        """Begin a turn with typed text. Raises RequestError for a bad text, BusyError when too much is going on."""
+    def say(self, text: str, session: str, speak: bool, key: str = "") -> tuple[Turn, bool]:
+        """Begin a turn with typed text. Raises RequestError for a bad text, BusyError when too much is going on.
+
+        `key` is the client's own name for this request. Sent again, because the answer was lost on the way, it gives
+        the same turn and False, and nothing is done twice. Raises OtherContentError when the content is another.
+        """
         heard = " ".join(text.split())
         if not heard:
             raise RequestError("there is no text")
         if len(heard) > MOST_CHARACTERS:
             raise RequestError(f"the text is longer than {MOST_CHARACTERS} characters")
-        self._check_room()
-        turn = self.box.start(session, "thinking", heard=heard, speak=speak)
-        self.begin(turn, self.answer)
-        return turn
+        content = _hash(session, heard.encode("utf-8", errors="replace"))
+        if self.box.with_key(key, content) is None:
+            self._check_room()
+        turn, is_new = self.box.start_once(session, "thinking", key, content, heard=heard, speak=speak)
+        if is_new:
+            self.begin(turn, self.answer)
+        return turn, is_new
 
     def hear(
-        self, audio: bytes, content_type: str, session: str, speak: bool, speech: Speech | None = None
-    ) -> Turn:
+        self,
+        audio: bytes,
+        content_type: str,
+        session: str,
+        speak: bool,
+        speech: Speech | None = None,
+        key: str = "",
+    ) -> tuple[Turn, bool]:
         """Begin a turn with a recording. It is on disk until it was transcribed, and then removed.
 
-        `speech` says when and to which device the owner began to speak. Without it a spoken yes never counts.
+        `speech` says when and to which device the owner began to speak. Without it a spoken yes never counts. `key` as
+        for `say`.
         """
         if not audio:
             raise RequestError("there is no sound")
+        content = _hash(session, audio)
+        known = self.box.with_key(key, content)
+        if known is not None:
+            return known, False
         self._check_room()
-        turn = self.box.start(session, "hearing", speak=speak)
+        turn_id = self.box.new_id()
         self._manner.recordings.mkdir(parents=True, exist_ok=True, mode=0o700)
-        write_atomically(self.recording(turn.id), content_type.encode() + b"\n" + audio)
-        self.begin(turn, lambda run: self.listen(run, speech))
-        return turn
+        write_atomically(self.recording(turn_id), content_type.encode() + b"\n" + audio)
+        turn, is_new = self.box.start_once(session, "hearing", key, content, turn_id=turn_id, speak=speak)
+        if is_new:
+            self.begin(turn, lambda run: self.listen(run, speech))
+        else:
+            self.recording(turn_id).unlink()
+        return turn, is_new
 
     def confirm(self, turn_id: str, question_id: str, yes: bool) -> Turn:
-        """The owner has pressed a button. Raises NotOpenError when this question is not open (any more)."""
-        question = self._consent.take(turn_id, question_id, yes)
+        """The owner has pressed a button. The same button for the same question again changes nothing: the first answer
+        may have been lost on the way. Raises NotOpenError when this question is not open (any more)."""
+        try:
+            question = self._consent.take(turn_id, question_id, yes)
+        except NotOpenError:
+            if (question_id, yes) in self.box.get(turn_id).answered:
+                return self.box.get(turn_id)
+            raise
         self.begin(self.box.get(turn_id), lambda run: self._after_reply(run, question, yes))
         return self.box.get(turn_id)
 
@@ -164,6 +194,14 @@ class Conductor:
     def recording(self, turn_id: str) -> Path:
         """Where the recording of a turn is until it was transcribed."""
         return self._manner.recordings / turn_id
+
+    def remove_strays(self) -> None:
+        """Remove recordings that belong to no turn: the power went before the turn was written. Called at the start."""
+        folder = self._manner.recordings
+        waiting = {turn.id for turn in self.box.recent() if turn.state == "hearing"}
+        for path in folder.iterdir() if folder.is_dir() else ():
+            if path.name not in waiting:
+                path.unlink()
 
     def listen(self, run: Run, speech: Speech | None = None) -> None:
         """Turn the recording into text, remove it, and answer."""
@@ -229,7 +267,7 @@ class Conductor:
             lambda turn: replace(turn, state="working", jobs=jobs_of(now), steps=self._steps(now))
         )
         for tasks in later:
-            values = {
+            values: dict[str, Any] = {
                 "kind": "work",
                 "speak": turn.speak,
                 "jobs": jobs_of(tasks),
@@ -309,8 +347,8 @@ class Conductor:
             steps = tuple(
                 replace(s, state="failed") if s.state in ("waiting", "working") else s for s in turn.steps
             )
-            values = {"text": run.text, "problem": problem, "steps": steps, "news": news}
-            return replace(turn, state="failed", questions=(), doing=None, **values)  # type: ignore[arg-type]
+            values: dict[str, Any] = {"text": run.text, "problem": problem, "steps": steps, "news": news}
+            return replace(turn, state="failed", questions=(), doing=None, **values)
 
         self.box.change(run.id, fail)
 
@@ -383,6 +421,10 @@ class Conductor:
 
     def _local_time(self) -> datetime:
         return self.box.clock().astimezone(self._manner.zone)
+
+
+def _hash(session: str, content: bytes) -> str:
+    return hashlib.sha256(session.encode() + b"\n" + content).hexdigest()
 
 
 def _stopped(turn: Turn) -> Turn:

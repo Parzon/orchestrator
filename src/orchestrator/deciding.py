@@ -4,11 +4,12 @@ import logging
 from dataclasses import replace
 
 from orchestrator.choosing import choose
-from orchestrator.decision import Decision, Exchange, Task, build_messages
+from orchestrator.decision import Decision, Exchange, build_messages
 from orchestrator.ledger import Ledger
+from orchestrator.quick import decide_quickly
 from orchestrator.registry import Agent
 from orchestrator.run import OWN, VOICE, Run
-from orchestrator.similarity import best, clear_winner
+from orchestrator.similarity import best, changes_the_subject
 from orchestrator.tools import Manner, Tools
 from orchestrator.turns import Turn, TurnBox
 
@@ -27,16 +28,15 @@ class Decider:
         self._manner = manner
 
     def decide(self, run: Run, turn: Turn) -> Decision:
-        """Who answers: a fixed phrase, then similarity to the examples, and only when that is unsure the model."""
+        """Who answers: decided at once when that is certain, else by the model."""
         house = self._tools.house()
         history = self._ledger.history(turn)
-        ranked = house.similarity.rank(turn.heard) if house.similarity else []
-        phrase = house.phrases.find(turn.heard)
-        chosen = phrase or clear_winner(turn.heard, ranked, bool(history))
-        if chosen is not None:
-            log.info("turn %s: %s by %s", turn.id, chosen, "phrase" if phrase else "similarity")
-            return Decision((Task(chosen, turn.heard),))
-        close = best(ranked) if ranked else [agent.id for agent in house.registry.agents]
+        waiting = None if changes_the_subject(turn.heard) else self._ledger.waiting_agent(turn)
+        quick = decide_quickly(turn.heard, house.phrases, house.similarity, bool(history), waiting)
+        if quick.tasks:
+            log.info("turn %s: %s by %s", turn.id, ", ".join(task.agent for task in quick.tasks), quick.how)
+            return Decision(quick.tasks)
+        close = best(quick.ranked) if quick.ranked else [agent.id for agent in house.registry.agents]
         agents = [agent for agent in house.registry.agents if agent.id in close]
         decision = self._ask_model(run, turn, agents, history)
         log.info(

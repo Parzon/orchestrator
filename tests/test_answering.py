@@ -8,6 +8,7 @@ from helpers import World, agent, fails, waits_for
 
 from orchestrator.conductor import BusyError, RequestError
 from orchestrator.model import ModelError
+from orchestrator.turns import OtherContentError
 
 
 def choice(*asked: tuple[str, str], say: str = "") -> list[str]:
@@ -78,7 +79,7 @@ def test_an_agent_that_is_slow_does_not_hold_up_what_others_say(world):
     slow = threading.Event()
     world.answers["server"] = waits_for(slow)
     world.model_says = choice(("server", "a"), ("day", "b"))
-    turn = world.conductor.say("both", "s", False)
+    turn = world.begin("both", "s", False)
     while "Two items." not in (now := world.box.get(turn.id)).text:
         world.box.wait(turn.id, now.version, 1)
     assert now.state == "working"
@@ -109,7 +110,7 @@ def test_a_model_that_is_busy_lets_the_turn_go_on_in_the_background(world):
     world.patience = 0.01
     world.open()
     world.model_says = lambda: (free.wait(5), choice(("day", "news")))[1]
-    turn = world.conductor.say("anything interesting out there", "s", True)
+    turn = world.begin("anything interesting out there", "s", True)
     while world.box.get(turn.id).kind != "work":
         world.box.wait(turn.id, world.box.get(turn.id).version, 1)
     free.set()
@@ -153,19 +154,49 @@ def test_a_long_agent_is_spoken_to_the_end(world):
 
 def test_a_recording_is_removed_after_it_was_heard(world):
     world.hears = "how is the server"
-    turn = world.end(world.conductor.hear(b"sound", "audio/wav", "s", True))
+    turn = world.end(world.begin_hearing(b"sound", "audio/wav", "s", True))
     assert (turn.heard, turn.text) == ("how is the server", "All is well.")
     assert list((world.folder / "recordings").iterdir()) == []
 
 
+def test_words_that_arrive_twice_are_one_turn(world):
+    world.hears = "how is the server"
+    first, is_new = world.conductor.hear(b"sound", "audio/wav", "s", False, key="k1")
+    again, is_new_again = world.conductor.hear(b"sound", "audio/wav", "s", False, key="k1")
+    assert (is_new, is_new_again, again.id) == (True, False, first.id)
+    assert world.end(first).text == "All is well."
+    world.clock.jump(23 * 3600)
+    world.open()
+    assert world.begin_hearing(b"sound", "audio/wav", "s", False, key="k1").id == first.id
+    assert len(world.orders) == 1
+    with pytest.raises(OtherContentError):
+        world.begin_hearing(b"other sound", "audio/wav", "s", False, key="k1")
+    with pytest.raises(OtherContentError):
+        world.begin("how is the server", "s", False, key="k1")
+
+
+def test_the_same_words_at_the_same_moment_are_one_turn(world):
+    turns = []
+    threads = [
+        threading.Thread(target=lambda: turns.append(world.begin("how is the server", "s", False, "k")))
+        for _ in range(8)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    world.end(turns[0])
+    assert (len({turn.id for turn in turns}), len(world.orders)) == (1, 1)
+
+
 def test_silence_is_said_to_be_silence(world):
-    turn = world.end(world.conductor.hear(b"sound", "audio/wav", "s", True))
+    turn = world.end(world.begin_hearing(b"sound", "audio/wav", "s", True))
     assert turn.text == "I did not hear anything."
 
 
 def test_stop_ends_the_agents_and_keeps_the_turn_stopped(world):
     world.answers["server"] = waits_for(threading.Event())
-    turn = world.conductor.say("how is the server", "s", False)
+    turn = world.begin("how is the server", "s", False)
     while not world.orders:
         world.box.wait(turn.id, world.box.get(turn.id).version, 0.01)
     world.conductor.stop(turn.id)
@@ -176,7 +207,7 @@ def test_stop_ends_the_agents_and_keeps_the_turn_stopped(world):
 def test_quiet_ends_the_speaking_and_not_the_work(world):
     ready = threading.Event()
     world.answers["server"] = waits_for(ready, "All is well.")
-    turn = world.conductor.say("how is the server", "s", True)
+    turn = world.begin("how is the server", "s", True)
     assert world.say("quiet").text == ""
     ready.set()
     turn = world.end(turn)
@@ -201,6 +232,23 @@ def test_the_talk_so_far_is_given_to_the_model_but_not_that_of_another_session(w
     assert "All is well." not in world.prompts[-1][1]["content"]
 
 
+def test_what_is_said_after_an_agents_question_goes_to_that_agent(world):
+    world.answers["day"] = lambda *_: "Which day do you mean?"
+    world.say("the news")
+    world.say("the server of yesterday")
+    assert [name for name, _ in world.orders] == ["day", "day"]
+    assert world.orders[-1][1].request == "the server of yesterday"
+    world.say("how is the server")
+    assert world.orders[-1][0] == "server"
+    world.say("the news")
+    world.say("leave it, tell me a joke")
+    assert len(world.prompts) == 1
+    world.say("the news")
+    world.clock.jump(700)
+    world.say("tuesday")
+    assert len(world.prompts) == 2
+
+
 def test_after_an_interruption_only_what_was_played_counts_as_said(world):
     world.answers["day"] = lambda *_: "One. Two. Three."
     turn = world.say("the news", speak=True)
@@ -211,13 +259,13 @@ def test_after_an_interruption_only_what_was_played_counts_as_said(world):
 
 def test_a_text_that_cannot_be_used_and_too_many_at_once(world):
     with pytest.raises(RequestError):
-        world.conductor.say("  ", "s", False)
+        world.begin("  ", "s", False)
     with pytest.raises(RequestError):
-        world.conductor.say("x" * 5000, "s", False)
+        world.begin("x" * 5000, "s", False)
     hold = threading.Event()
     world.answers["server"] = waits_for(hold)
     for _ in range(8):
-        world.conductor.say("how is the server", "s", False)
+        world.begin("how is the server", "s", False)
     with pytest.raises(BusyError):
-        world.conductor.say("how is the server", "s", False)
+        world.begin("how is the server", "s", False)
     hold.set()

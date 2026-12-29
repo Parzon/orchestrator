@@ -1,6 +1,7 @@
 """The agent "server": what runs, what failed, the graphics card, memory and disk. It only looks."""
 
 import json
+import re
 import sys
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -111,7 +112,8 @@ def _failed(runs: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
 
 
 def _title(run: dict[str, Any]) -> str:
-    return str(run["title"]).split(":")[0].strip()
+    """The first words of a title, without the number of a task."""
+    return re.sub(r"^[A-Z]+\d+ ", "", str(run["title"]).split(":")[0]).strip()
 
 
 def graphics_card(state: dict[str, Any]) -> str:

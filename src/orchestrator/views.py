@@ -12,6 +12,7 @@ def turn_view(turn: Turn) -> dict[str, Any]:
     return {
         "id": turn.id,
         "session": turn.session,
+        "key": turn.key,
         "kind": turn.kind,
         "at": turn.at,
         "version": turn.version,
