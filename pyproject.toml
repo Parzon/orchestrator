@@ -7,6 +7,9 @@ requires-python = ">=3.12"
 license = "MIT"
 dependencies = []
 
+[project.optional-dependencies]
+meaning = ["onnxruntime==1.32.0", "tokenizers==1.0.0"]   # choose by similarity; without them phrases and the model remain
+
 [dependency-groups]
 dev = ["ruff==0.17.8", "mypy==2.5.0", "pytest>=8"]
 
@@ -49,3 +52,4 @@ max-complexity = 12
 "tests/*" = ["S", "PLR", "C90", "N806", "E741", "ERA", "BLE", "SIM"]
 "src/*/__main__.py" = ["T20"]
 "src/*/cli.py" = ["T20"]
+"evaluation/*" = ["T20", "ERA", "C90", "PLR"]

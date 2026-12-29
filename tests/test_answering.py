@@ -1,0 +1,223 @@
+"""A turn from what was said to the answer."""
+
+import json
+import threading
+
+import pytest
+from helpers import World, agent, fails, waits_for
+
+from orchestrator.conductor import BusyError, RequestError
+from orchestrator.model import ModelError
+
+
+def choice(*asked: tuple[str, str], say: str = "") -> list[str]:
+    return [json.dumps({"ask": [{"agent": a, "request": r} for a, r in asked], "say": say})]
+
+
+@pytest.fixture
+def world(tmp_path):
+    world = World(
+        tmp_path,
+        agent("server", "how is the server"),
+        agent("day", "[whats] the news", long=True),
+        agent("ideas", "save *"),
+        agent("post", "write a post", slow=True),
+    )
+    world.answers = {
+        "server": lambda *_: "All is well.",
+        "day": lambda *_: "Two items.",
+        "ideas": lambda *_: "Saved.",
+    }
+    return world
+
+
+def test_a_fixed_phrase_needs_no_model(world):
+    turn = world.say("Hey, how is the server?")
+    assert (turn.state, turn.text) == ("done", "All is well.")
+    assert world.prompts == []
+
+
+def test_the_model_answers_by_itself(world):
+    world.model_says = ['{"ask":[],', '"say":"It is ', "four hundred", ' and eight."}']
+    turn = world.say("seventeen percent of 2400")
+    assert turn.text == "It is four hundred and eight."
+    assert world.orders == []
+
+
+def test_several_agents_make_one_answer(world):
+    world.model_says = choice(("server", "How is the server?"), ("day", "What is new?"))
+    turn = world.say("server and news")
+    assert sorted(turn.text.split("\n")) == ["All is well.", "Two items."]
+    assert {step.agent: step.state for step in turn.steps} == {"server": "done", "day": "done"}
+
+
+def test_agents_that_do_not_need_each_other_work_at_the_same_time(world):
+    both = threading.Barrier(2, timeout=3)
+    world.answers["server"] = lambda *_: (both.wait(), "One.")[1]
+    world.answers["day"] = lambda *_: (both.wait(), "Two.")[1]
+    world.model_says = choice(("server", "a"), ("day", "b"))
+    assert "One." in world.say("both of you").text
+
+
+def test_a_result_is_put_into_the_next_request(world):
+    world.model_says = choice(("day", "The first item"), ("ideas", "Save this: {1}"))
+    world.say("take the first item and save it")
+    assert world.orders[1][1].request == "Save this: Two items."
+
+
+def test_one_agent_that_fails_does_not_spoil_the_other(world):
+    world.answers["server"] = fails("did not answer within 60 seconds")
+    world.model_says = choice(("server", "a"), ("day", "b"))
+    turn = world.say("both")
+    assert turn.state == "done"
+    assert "Two items." in turn.text
+    assert "Server did not answer within 60 seconds." in turn.text
+
+
+def test_an_agent_that_is_slow_does_not_hold_up_what_others_say(world):
+    slow = threading.Event()
+    world.answers["server"] = waits_for(slow)
+    world.model_says = choice(("server", "a"), ("day", "b"))
+    turn = world.conductor.say("both", "s", False)
+    while "Two items." not in (now := world.box.get(turn.id)).text:
+        world.box.wait(turn.id, now.version, 1)
+    assert now.state == "working"
+    slow.set()
+    assert world.end(turn).text == "Two items.\nDone."
+
+
+def test_a_traceback_is_not_read_aloud(world):
+    world.answers["server"] = fails("says: KeyError: 'temperature'")
+    assert world.say("how is the server").text == "Server ran into a problem."
+
+
+def test_slow_work_is_answered_at_once_and_reported_later(world):
+    ready = threading.Event()
+    world.answers["post"] = waits_for(ready, "The post is written.")
+    turn = world.say("write a post")
+    assert turn.text == "I am on it. I will tell you when Post has finished."
+    assert world.conductor.ledger.news() == []
+    (work,) = world.conductor.ledger.work()
+    ready.set()
+    world.end(work)
+    (news,) = world.conductor.ledger.news()
+    assert news.text == "Post, about your question.\nThe post is written."
+
+
+def test_a_model_that_is_busy_lets_the_turn_go_on_in_the_background(world):
+    free = threading.Event()
+    world.patience = 0.01
+    world.open()
+    world.model_says = lambda: (free.wait(5), choice(("day", "news")))[1]
+    turn = world.conductor.say("anything interesting out there", "s", True)
+    while world.box.get(turn.id).kind != "work":
+        world.box.wait(turn.id, world.box.get(turn.id).version, 1)
+    free.set()
+    turn = world.end(turn)
+    assert turn.text == "Two items."
+    assert turn.sounds[0].text == "The model is busy. I will answer as soon as it is free."
+    assert [t.id for t in world.conductor.ledger.news()] == [turn.id]
+
+
+def test_without_the_model_the_owner_is_told_so(world):
+    world.model_says = ModelError("the model server is not running")
+    turn = world.say("explain this to me")
+    assert turn.state == "failed"
+    assert turn.text.startswith("I cannot reach the language model")
+    assert world.say("how is the server").text == "All is well."
+
+
+def test_an_answer_that_is_not_a_decision_is_asked_again(world):
+    world.model_says = ['{"ask": [{"agent": "nobody", "request": "x"}], "say": ""}']
+    assert world.say("hm").text == "I did not get that. Please say it again."
+
+
+def test_words_that_are_not_for_the_voice_get_no_answer(world):
+    world.model_says = choice()
+    turn = world.say("and now the weather", speak=True)
+    assert (turn.state, turn.text, turn.sounds) == ("done", "", ())
+
+
+def test_only_two_sentences_are_spoken_and_more_gives_the_rest(world):
+    world.answers["server"] = lambda *_: "One. Two. Three. Four."
+    turn = world.say("how is the server", speak=True)
+    assert [s.text for s in turn.sounds] == ["One.", "Two.", "Say more for the rest."]
+    assert turn.text == "One. Two. Three. Four."
+    assert world.say("more", speak=True).text == "Three. Four."
+
+
+def test_a_long_agent_is_spoken_to_the_end(world):
+    world.answers["day"] = lambda *_: "One. Two. Three. Four."
+    assert len(world.say("the news", speak=True).sounds) == 4
+
+
+def test_a_recording_is_removed_after_it_was_heard(world):
+    world.hears = "how is the server"
+    turn = world.end(world.conductor.hear(b"sound", "audio/wav", "s", True))
+    assert (turn.heard, turn.text) == ("how is the server", "All is well.")
+    assert list((world.folder / "recordings").iterdir()) == []
+
+
+def test_silence_is_said_to_be_silence(world):
+    turn = world.end(world.conductor.hear(b"sound", "audio/wav", "s", True))
+    assert turn.text == "I did not hear anything."
+
+
+def test_stop_ends_the_agents_and_keeps_the_turn_stopped(world):
+    world.answers["server"] = waits_for(threading.Event())
+    turn = world.conductor.say("how is the server", "s", False)
+    while not world.orders:
+        world.box.wait(turn.id, world.box.get(turn.id).version, 0.01)
+    world.conductor.stop(turn.id)
+    turn = world.end(turn)
+    assert (turn.state, turn.text) == ("stopped", "")
+
+
+def test_quiet_ends_the_speaking_and_not_the_work(world):
+    ready = threading.Event()
+    world.answers["server"] = waits_for(ready, "All is well.")
+    turn = world.conductor.say("how is the server", "s", True)
+    assert world.say("quiet").text == ""
+    ready.set()
+    turn = world.end(turn)
+    assert (turn.state, turn.text, turn.sounds) == ("done", "All is well.", ())
+
+
+def test_how_far_is_it_and_stop_the_job(world):
+    world.answers["post"] = waits_for(threading.Event())
+    assert world.say("how far is it").text == "Nothing is going on in the background."
+    world.say("write a post")
+    assert world.say("how far is it").text.startswith("Post has been working since a moment ago")
+    assert world.say("stop the job").text == "I stopped it."
+    assert world.end(world.conductor.ledger.work()[0]).state == "stopped"
+
+
+def test_the_talk_so_far_is_given_to_the_model_but_not_that_of_another_session(world):
+    world.say("how is the server")
+    world.model_says = choice(say="Yes.")
+    world.say("are you sure")
+    assert "OWNER: how is the server\nYOU: All is well." in world.prompts[-1][1]["content"]
+    world.say("are you sure", session="other")
+    assert "All is well." not in world.prompts[-1][1]["content"]
+
+
+def test_after_an_interruption_only_what_was_played_counts_as_said(world):
+    world.answers["day"] = lambda *_: "One. Two. Three."
+    turn = world.say("the news", speak=True)
+    world.conductor.ledger.played(turn.id, 0, "started", "iphone")
+    world.say("and then what", speak=False)
+    assert "YOU: One. (interrupted here)" in world.prompts[-1][1]["content"]
+
+
+def test_a_text_that_cannot_be_used_and_too_many_at_once(world):
+    with pytest.raises(RequestError):
+        world.conductor.say("  ", "s", False)
+    with pytest.raises(RequestError):
+        world.conductor.say("x" * 5000, "s", False)
+    hold = threading.Event()
+    world.answers["server"] = waits_for(hold)
+    for _ in range(8):
+        world.conductor.say("how is the server", "s", False)
+    with pytest.raises(BusyError):
+        world.conductor.say("how is the server", "s", False)
+    hold.set()

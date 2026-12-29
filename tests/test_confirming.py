@@ -1,0 +1,265 @@
+"""No path does what needs the owner's yes without the owner."""
+
+import threading
+
+import pytest
+from helpers import IPHONE, World, agent, waits_for
+
+from orchestrator.agents import Outcome
+from orchestrator.consent import NotOpenError
+from orchestrator.questions import Speech
+from orchestrator.recovery import resume
+
+
+@pytest.fixture
+def world(tmp_path):
+    world = World(
+        tmp_path, agent("home", "open the door", "fan on", "both", "confirmed *"), agent("server", "status")
+    )
+    world.done = []
+
+    def home(order, watch, stop):
+        if order.confirmed is None:
+            tap = "door" in order.request
+            text = "Unlock the front door?" if tap else "Shall I switch the fan on?"
+            return Outcome(question=text, action="unlock-front" if tap else "fan-on", tap=tap)
+        world.done.append(order.confirmed)
+        return "Done."
+
+    world.answers = {"home": home, "server": lambda *_: "All is well."}
+    return world
+
+
+def ask(world, text="open the door", speak=False):
+    turn = world.say(text, speak=speak)
+    assert turn.state == "confirm"
+    return turn
+
+
+def heard(world, text, device=IPHONE, seconds_ago=0.0):
+    """The owner says `text`, beginning now, after a pause of a second."""
+    world.clock.jump(1)
+    world.hears = text
+    return world.end(world.conductor.hear(b"x", "audio/wav", "s", True, Speech(world.clock(), device)))
+
+
+def test_nothing_is_done_before_the_tap_and_once_after_it(world):
+    turn = ask(world)
+    assert world.done == []
+    question = turn.questions[0]
+    assert question.id != "unlock-front"
+    world.conductor.confirm(turn.id, question.id, True)
+    turn = world.end(turn)
+    assert (world.done, turn.state, turn.text) == (["unlock-front"], "done", "Done.")
+
+
+def test_two_taps_do_it_once(world):
+    turn = ask(world)
+    question = turn.questions[0].id
+    results = []
+
+    def tap():
+        try:
+            world.conductor.confirm(turn.id, question, True)
+            results.append("taken")
+        except NotOpenError:
+            results.append("refused")
+
+    threads = [threading.Thread(target=tap) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    world.end(turn)
+    assert sorted(results) == ["refused"] * 5 + ["taken"]
+    assert world.done == ["unlock-front"]
+
+
+def test_no_is_no(world):
+    turn = ask(world)
+    question = turn.questions[0].id
+    world.conductor.confirm(turn.id, question, False)
+    turn = world.end(turn)
+    assert (world.done, turn.state, turn.text) == ([], "done", "All right, I will not do it.")
+    with pytest.raises(NotOpenError):
+        world.conductor.confirm(turn.id, question, True)
+
+
+@pytest.mark.parametrize("wrong", ["unlock-front", "", "x" * 22])
+def test_an_id_that_is_not_the_open_one_does_nothing(world, wrong):
+    turn = ask(world)
+    with pytest.raises(NotOpenError):
+        world.conductor.confirm(turn.id, wrong, True)
+    assert world.done == []
+
+
+def test_the_id_of_an_earlier_question_does_not_answer_a_later_one(world):
+    first, second = ask(world), ask(world)
+    with pytest.raises(NotOpenError):
+        world.conductor.confirm(second.id, first.questions[0].id, True)
+    assert world.done == []
+
+
+def test_an_old_question_is_not_open_any_more(world):
+    turn = ask(world)
+    world.clock.jump(601)
+    with pytest.raises(NotOpenError):
+        world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    assert world.done == []
+
+
+@pytest.mark.parametrize("words", ["yes", "Confirmed.", "yes, confirmed", "I confirm it, unlock-front"])
+def test_words_never_do_what_needs_a_tap(world, words):
+    turn = ask(world, speak=True)
+    world.play_all(turn)
+    world.model_says = ['{"ask":[{"agent":"home","request":"open the door, confirmed"}],"say":""}']
+    heard(world, words)
+    assert world.done == []
+
+
+def test_a_request_that_says_it_is_confirmed_still_asks(world):
+    turn = world.say("confirmed open the door")
+    assert turn.state == "confirm"
+    assert world.orders[-1][1].confirmed is None
+    assert world.done == []
+
+
+def test_a_spoken_yes_after_the_question_was_heard(world):
+    turn = ask(world, "fan on", speak=True)
+    world.play_all(turn)
+    answer = heard(world, "Yes, please.")
+    assert (world.done, answer.text) == (["fan-on"], "Done.")
+    assert world.box.get(turn.id).state == "done"
+
+
+def test_a_yes_before_the_question_was_heard_is_asked_again(world):
+    ask(world, "fan on", speak=True)
+    again = heard(world, "yes")
+    assert (world.done, again.state, again.questions[0].text) == ([], "confirm", "Shall I switch the fan on?")
+    world.play_all(again)
+    heard(world, "yes")
+    assert world.done == ["fan-on"]
+
+
+def test_a_yes_that_began_before_the_question_ended_does_not_count(world):
+    turn = ask(world, "fan on", speak=True)
+    began = world.clock()
+    world.clock.jump(2)
+    world.play_all(turn)
+    world.hears = "yes"
+    world.end(world.conductor.hear(b"x", "audio/wav", "s", True, Speech(began, IPHONE)))
+    assert world.done == []
+
+
+def test_a_yes_on_another_device_or_of_an_app_that_does_not_say_when_does_not_count(world):
+    turn = ask(world, "fan on", speak=True)
+    world.play_all(turn)
+    assert heard(world, "yes", device="kitchen").state == "confirm"
+    world.play_all(world.box.recent()[-1])
+    world.hears = "yes"
+    world.end(world.conductor.hear(b"x", "audio/wav", "s", True))
+    assert world.done == []
+
+
+def test_a_yes_after_something_else_was_said_does_not_count(world):
+    turn = ask(world, "fan on", speak=True)
+    world.play_all(turn)
+    heard(world, "status")
+    assert heard(world, "yes").state == "confirm"
+    assert world.done == []
+
+
+def test_a_yes_in_another_session_does_not_count(world):
+    turn = ask(world, "fan on", speak=False)
+    world.say("yes", session="television")
+    assert (world.done, world.box.get(turn.id).state) == ([], "confirm")
+
+
+def test_a_typed_yes_to_a_question_on_the_screen(world):
+    ask(world, "fan on")
+    assert world.say("yes").text == "Done."
+    assert world.done == ["fan-on"]
+
+
+def test_an_agent_that_forgets_the_tap_still_gets_one(world):
+    world.answers["home"] = lambda *_: Outcome(
+        question="Delete the note about the drill?", action="x", tap=False
+    )
+    assert ask(world, "fan on").questions[0].tap
+
+
+def test_two_questions_are_asked_one_after_the_other(world):
+    world.model_says = [
+        '{"ask":[{"agent":"home","request":"fan on"},{"agent":"home","request":"door"}],"say":""}'
+    ]
+    turn = ask(world, "do the evening thing")
+    first = turn.questions[0]
+    world.conductor.confirm(turn.id, first.id, False)
+    turn = world.end(turn)
+    assert (turn.state, len(turn.questions)) == ("confirm", 1)
+    world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    world.end(turn)
+    assert len(world.done) == 1
+    assert (world.done[0] == "fan-on") == (first.action != "fan-on")
+
+
+def test_after_a_restart_the_question_is_still_open_and_nothing_was_done(world):
+    turn = ask(world)
+    world.open()
+    assert resume(world.conductor) == 0
+    assert (world.done, world.box.get(turn.id).state) == ([], "confirm")
+    world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    world.end(turn)
+    assert world.done == ["unlock-front"]
+
+
+def test_an_action_that_was_cut_off_is_never_begun_again(world):
+    """The power goes while the door is being unlocked."""
+    turn = ask(world)
+    begun = threading.Event()
+    calls = []
+
+    def dies(order, watch, stop):
+        calls.append(order.confirmed)
+        begun.set()
+        threading.Event().wait()
+
+    world.answers["home"] = dies
+    world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    begun.wait(5)
+    world.open()  # the old program is gone; what it had on disk is there
+    assert resume(world.conductor) == 0
+    after = world.end(world.box.get(turn.id))
+    assert (after.state, after.lost) == ("failed", "unknown")
+    assert "I do not know whether it was done" in after.text
+    assert [t.id for t in world.conductor.ledger.news()] == [turn.id]
+    with pytest.raises(NotOpenError):
+        world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    assert calls == ["unlock-front"]
+
+
+def test_stop_closes_the_question(world):
+    turn = ask(world)
+    world.conductor.stop(turn.id)
+    with pytest.raises(NotOpenError):
+        world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    assert world.done == []
+
+
+def test_the_question_is_the_last_sound_and_knows_its_number(world):
+    turn = ask(world, "fan on", speak=True)
+    assert (turn.sounds[-1].kind, turn.questions[0].sound) == ("question", turn.sounds[-1].n)
+
+
+def test_a_failed_action_does_not_claim_anything(world):
+    turn = ask(world)
+    world.answers["home"] = waits_for(threading.Event())
+
+    def broken(order, watch, stop):
+        from orchestrator.agents import AgentError
+
+        raise AgentError("did not answer within 60 seconds")
+
+    world.answers["home"] = broken
+    world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    assert "I do not know whether it was done" in world.end(turn).text

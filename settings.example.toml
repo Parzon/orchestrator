@@ -1,0 +1,20 @@
+# Copy to settings.toml and change what differs. Every line that is commented out shows the default.
+
+# port = 9960
+# extra_hosts = ["my-server.my-network.ts.net"]     # the name in the browser, with `tailscale serve`
+# time_zone = "Asia/Kolkata"
+
+# model_url = "http://127.0.0.1:9931"
+# model_name = "glimmer"
+# speech_url = "http://127.0.0.1:9961"
+# voice = ""                                        # "" is the speech service's own choice
+
+# After this many seconds without a first word of the model, the voice says so and goes on in the background.
+# model_patience_seconds = 2.0
+# says_one_moment = true
+
+# Paths: "~/" is your home folder, other relative paths start at the folder of this file.
+agents = "agents.toml"
+web = "~/projects/orchestrator-app/web"
+data = "~/.local/share/orchestrator"
+# meaning = "~/local-ai/models-cpu/embeddings/bge-small-en-v1.5"     # the small model that chooses agents

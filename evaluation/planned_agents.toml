@@ -1,0 +1,69 @@
+# Agents of projects that are being built. Used only by the evaluation, so that choosing is measured with a full house.
+
+[[agent]]
+id = "notes"
+name = "Second Brain"
+command = ["false"]
+good_for = "the owner's own notes, meetings, letters, receipts and people: find what was written, said or agreed, with the source"
+examples = [
+  "what did I agree with the paper supplier",
+  "look up my note on the tax form",
+  "who was at the meeting on monday",
+  "what did the doctor write",
+  "where did I write about the garden",
+  "find the receipt for the printer",
+  "what did Meera say about the contract",
+  "search my notes for insurance",
+]
+
+[[agent]]
+id = "home"
+name = "The home"
+command = ["false"]
+good_for = "the rooms: lights, fans, air conditioner, geyser, television, doors and locks, scenes such as good night"
+examples = [
+  "switch on the kitchen light",
+  "turn the fan down",
+  "it is cold in here",
+  "did I leave the balcony door open",
+  "film mode",
+  "close the curtains",
+  "set the air conditioner to twenty six degrees",
+  "start the television",
+  "everything off, I am leaving",
+  "light, brighter",
+]
+phrases = ["(switch|turn) (on|off) the * (light|lights|fan)", "(lights|light|fan|ac) (on|off)"]
+
+[[agent]]
+id = "tutor"
+name = "The Tutor"
+command = ["false"]
+good_for = "lessons for the owner: networking, Rust, new papers. Quizzes, revision that is due, explaining something back"
+examples = [
+  "quiz me on routing",
+  "teach me how TLS works",
+  "what do I have to repeat today",
+  "let me explain ownership to you",
+  "give me an exercise",
+  "start a lesson on transformers",
+  "I think the answer is B",
+  "how well am I doing in my lessons",
+]
+
+[[agent]]
+id = "content"
+name = "Content Engine"
+command = ["false"]
+good_for = "posts and videos published under the owner's name: drafts, what is scheduled, how a post did"
+examples = [
+  "write a post about my new benchmark",
+  "which posts are planned",
+  "how many people watched the last video",
+  "prepare a video from my article",
+  "change the text of the draft",
+  "what did people comment on my post",
+  "make a carousel about small models",
+  "when does the next post go out",
+]
+slow = true
