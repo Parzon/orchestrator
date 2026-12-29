@@ -91,7 +91,14 @@ class World:
         return made if isinstance(made, Outcome) else Outcome(reply=made)
 
     def say(self, text: str, session: str = "s", speak: bool = False) -> Turn:
-        return self.end(self.conductor.say(text, session, speak))
+        return self.end(self.begin(text, session, speak))
+
+    def begin(self, *given, **named) -> Turn:
+        """As Conductor.say, without waiting for the end."""
+        return self.conductor.say(*given, **named)[0]
+
+    def begin_hearing(self, *given, **named) -> Turn:
+        return self.conductor.hear(*given, **named)[0]
 
     def end(self, turn: Turn, seconds: float = 5) -> Turn:
         """The turn when nothing more happens to it."""

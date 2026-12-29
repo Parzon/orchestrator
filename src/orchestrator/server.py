@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 
 class _Handler(BaseHTTPRequestHandler):
     server: "VoiceDoor"
+    _body_is_left = True
+    protocol_version = "HTTP/1.1"  # connections stay open: over a slow link a new one costs a round trip
     timeout = SOCKET_TIMEOUT_SECONDS
 
     def version_string(self) -> str:
@@ -38,6 +40,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(as_json({"error": message or "this request cannot be read"}, code))
 
     def _handle(self) -> None:
+        self._body_is_left = self.command not in ("GET", "HEAD")
         request = Request(self.command, self.path, self._lower_case_headers(), self._read_body)
         self._send(self.server.site.answer(request))
 
@@ -52,12 +55,15 @@ class _Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(size)
         if len(body) < size:
             raise ConnectionResetError("the client stopped sending")
+        self._body_is_left = False
         return body
 
     def _send(self, answer: Answer) -> None:
-        self.close_connection = True  # a refused body may not have been read
         try:
             self.send_response(answer.status)
+            if self._body_is_left:  # what was not read would be taken for the next request
+                self.close_connection = True
+                self.send_header("Connection", "close")
             headers = (*SECURITY_HEADERS, ("Content-Type", answer.content_type), *answer.headers)
             for name, value in headers:
                 self.send_header(name, value)

@@ -40,7 +40,7 @@ def heard(world, text, device=IPHONE, seconds_ago=0.0):
     """The owner says `text`, beginning now, after a pause of a second."""
     world.clock.jump(1)
     world.hears = text
-    return world.end(world.conductor.hear(b"x", "audio/wav", "s", True, Speech(world.clock(), device)))
+    return world.end(world.begin_hearing(b"x", "audio/wav", "s", True, Speech(world.clock(), device)))
 
 
 def test_nothing_is_done_before_the_tap_and_once_after_it(world):
@@ -71,7 +71,7 @@ def test_two_taps_do_it_once(world):
     for thread in threads:
         thread.join()
     world.end(turn)
-    assert sorted(results) == ["refused"] * 5 + ["taken"]
+    assert results == ["taken"] * 6  # a tap that is sent again is answered like the first
     assert world.done == ["unlock-front"]
 
 
@@ -147,7 +147,7 @@ def test_a_yes_that_began_before_the_question_ended_does_not_count(world):
     world.clock.jump(2)
     world.play_all(turn)
     world.hears = "yes"
-    world.end(world.conductor.hear(b"x", "audio/wav", "s", True, Speech(began, IPHONE)))
+    world.end(world.begin_hearing(b"x", "audio/wav", "s", True, Speech(began, IPHONE)))
     assert world.done == []
 
 
@@ -157,7 +157,7 @@ def test_a_yes_on_another_device_or_of_an_app_that_does_not_say_when_does_not_co
     assert heard(world, "yes", device="kitchen").state == "confirm"
     world.play_all(world.box.recent()[-1])
     world.hears = "yes"
-    world.end(world.conductor.hear(b"x", "audio/wav", "s", True))
+    world.end(world.begin_hearing(b"x", "audio/wav", "s", True))
     assert world.done == []
 
 
@@ -233,8 +233,7 @@ def test_an_action_that_was_cut_off_is_never_begun_again(world):
     assert (after.state, after.lost) == ("failed", "unknown")
     assert "I do not know whether it was done" in after.text
     assert [t.id for t in world.conductor.ledger.news()] == [turn.id]
-    with pytest.raises(NotOpenError):
-        world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    assert world.conductor.confirm(turn.id, turn.questions[0].id, True).state == "failed"
     assert calls == ["unlock-front"]
 
 

@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 def resume(conductor: Conductor) -> int:
     """Take up every turn that was cut off. Called once, before the first request. Returns how many go on."""
     count = 0
+    conductor.remove_strays()
     for turn in conductor.box.recent():
         if turn.is_live:
             count += _resume(conductor, turn)

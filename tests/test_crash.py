@@ -113,8 +113,29 @@ def test_a_question_survives_and_an_action_that_was_cut_off_is_never_repeated(se
         assert turn["text"] == (
             "The server stopped while I was doing this: Unlock the door? I do not know whether it was done. Please check."
         )
-        with pytest.raises(ClientError, match="not open any more"):
-            service.client.call(f"/api/turns/{turn['id']}/confirm", body)
+        assert service.client.call(f"/api/turns/{turn['id']}/confirm", body)["state"] == "failed"
         service.pull_the_plug()
     assert service.calls() == ["open the door|None", "open the door|unlock"]
     service.start()
+
+
+def test_a_request_whose_answer_was_lost_is_sent_again_and_done_once(service):
+    """The power goes after the turn was written and before the answer was sent."""
+    path = f"/api/say?key={'0f' * 16}"
+    body = b'{"text": "look at the garden", "session": "s"}'
+    head = (
+        f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{service.port}\r\nOrigin: http://127.0.0.1:{service.port}\r\n"
+        f"X-Orchestrator: 1\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
+    )
+    with socket.create_connection(("127.0.0.1", service.port)) as link:
+        link.sendall(head.encode() + body)
+        while not list(service.folder.glob("data/turns/*/*.json")):
+            time.sleep(0.001)
+        service.pull_the_plug()
+    (file,) = service.folder.glob("data/turns/*/*.json")
+    service.start()
+    turn = service.client.call(path, body)
+    assert turn["id"] == file.stem
+    assert len(list(service.folder.glob("data/turns/*/*.json"))) == 1
+    service.until(turn, "working" if not turn["lost"] else "done")
+    assert len(service.calls()) == 1

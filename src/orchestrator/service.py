@@ -110,6 +110,7 @@ def make_service(settings: Settings) -> VoiceDoor:
         return {
             "ok": True,
             "program": "orchestrator",
+            "remembers_keys": True,
             "version": __version__,
             "agents": len(registry.agents),
             "registry_problems": list(registry.problems) + list(house().phrases.problems),

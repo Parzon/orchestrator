@@ -57,6 +57,7 @@ class Consent:
                 "doing": doing,
             }
             values["state"] = "working"
+            values["answered"] = (*turn.answered, (question_id, yes))
             return replace(turn, sounds_complete=False, **values)
 
         self._box.change(turn_id, answer)
