@@ -107,7 +107,9 @@ def _failed(runs: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
     return [
         run
         for run in latest.values()
-        if run["state"] in ("failed", "interrupted") and datetime.fromisoformat(run["started_at"]) >= recent
+        if run["state"] in ("failed", "interrupted")
+        and run.get("needs_a_look", True)
+        and datetime.fromisoformat(run["started_at"]) >= recent
     ]
 
 

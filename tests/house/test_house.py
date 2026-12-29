@@ -315,3 +315,15 @@ def test_what_was_left_open_is_answered_with_the_next_words(folder, monkeypatch)
     context = "Owner: stop the queue\nVoice: " + last(night_shift.answer(Order("stop the queue")))["reply"]
     asked = last(night_shift.answer(Order("in box one", context=context, answering=True)))
     assert asked["confirm"]["id"] == "stop:inbox1"
+
+
+def test_a_failure_that_is_dealt_with_is_not_reported():
+    """The recorder says which runs still need a look; one without that field is reported, as before."""
+    now = datetime(2026, 12, 29, 7, 0, tzinfo=UTC)
+    run = {"name": "q", "state": "failed", "started_at": "2026-12-29T05:00:00Z"}
+    runs = [
+        {**run, "title": "old test", "needs_a_look": False},
+        {**run, "title": "real fault", "needs_a_look": True},
+        {**run, "title": "unknown"},
+    ]
+    assert [found["title"] for found in server._failed(runs, now)] == ["real fault", "unknown"]
