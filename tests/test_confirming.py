@@ -262,3 +262,33 @@ def test_a_failed_action_does_not_claim_anything(world):
     world.answers["home"] = broken
     world.conductor.confirm(turn.id, turn.questions[0].id, True)
     assert "I do not know whether it was done" in world.end(turn).text
+
+
+def test_the_text_goes_on_after_the_tap_and_keeps_what_was_there(world):
+    world.model_says = [
+        '{"ask":[{"agent":"server","request":"a"},{"agent":"home","request":"door"}],"say":""}'
+    ]
+    turn = ask(world, "status and the other thing", speak=True)
+    assert turn.text == "All is well."
+    world.conductor.confirm(turn.id, turn.questions[0].id, True)
+    turn = world.end(turn)
+    assert turn.text == "All is well.\nDone."
+    assert [sound.n for sound in turn.sounds] == list(range(len(turn.sounds)))
+    assert [sound.text for sound in turn.sounds] == ["All is well.", "Unlock the front door?", "Done."]
+
+
+def test_the_result_of_an_action_that_background_work_asked_for_is_news_again(tmp_path):
+    world = World(tmp_path, agent("post", "write", slow=True))
+    world.answers["post"] = lambda order, *_: (
+        "It is published." if order.confirmed else Outcome(question="Publish the post?", action="p", tap=True)
+    )
+    world.say("write")
+    work = world.end(world.conductor.ledger.work()[0])
+    (first,) = world.conductor.ledger.news()
+    world.conductor.ledger.played(work.id, None, "started", IPHONE)
+    assert world.conductor.ledger.news() == []
+    world.conductor.confirm(work.id, work.questions[0].id, True)
+    world.end(work)
+    (second,) = world.conductor.ledger.news()
+    assert second.news > first.news
+    assert second.text.endswith("It is published.")

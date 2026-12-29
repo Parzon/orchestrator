@@ -299,6 +299,7 @@ class Conductor:
 
     def _after_reply(self, run: Run, question: Question, yes: bool) -> None:
         name = self._name(question.agent)
+        run.late = run.turn.kind == "work"
         if yes:
             self._do_confirmed(run, question)
         else:
@@ -331,6 +332,8 @@ class Conductor:
 
         def close(turn: Turn) -> Turn:
             state = "confirm" if turn.questions else "done"
+            if news != turn.news:  # something new to be heard, also when an earlier part was
+                turn = replace(turn, played_at=None, claimed_by="", claimed_at=None)
             return replace(turn, state=state, text=run.text, show=show, rest=rest, news=news, steps=steps)
 
         run.change(close)
