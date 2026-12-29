@@ -45,7 +45,7 @@ flowchart TB
   main["__main__"] --> service & client
   service --> server --> web --> conductor
   service --> recovery --> conductor
-  web --> guard & pages & views
+  web --> guard & pages & views & openai_door
   conductor --> deciding & jobs & consent & ledger & run
   deciding --> quick & own_words
   deciding --> choosing --> decision
@@ -87,6 +87,7 @@ flowchart TB
 | `conductor` | The way of a turn from words to the last sound | nearly all above | no |
 | `recovery` | After a crash: finish, or say what was lost | `conductor` | no |
 | `guard` | Whether a request may be answered at all | | yes |
+| `openai_door` | The same voice in the form of OpenAI's chat API | `conductor` | no |
 | `views` | What the outside sees of a turn | `turns` | yes |
 | `pages` | The files of the app | | files |
 | `web` | Which request gets which answer | `conductor`, `guard`, `views`, `pages` | no |

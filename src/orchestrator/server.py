@@ -61,12 +61,17 @@ class _Handler(BaseHTTPRequestHandler):
     def _send(self, answer: Answer) -> None:
         try:
             self.send_response(answer.status)
-            if self._body_is_left:  # what was not read would be taken for the next request
+            if self._body_is_left or answer.stream:  # what was not read would be taken for the next request
                 self.close_connection = True
                 self.send_header("Connection", "close")
             headers = (*SECURITY_HEADERS, ("Content-Type", answer.content_type), *answer.headers)
             for name, value in headers:
                 self.send_header(name, value)
+            if answer.stream is not None:  # its end is the end of the connection
+                self.end_headers()
+                for piece in answer.stream:
+                    self.wfile.write(piece)
+                return
             self.send_header("Content-Length", str(len(answer.body)))
             self.end_headers()
             if self.command != "HEAD":

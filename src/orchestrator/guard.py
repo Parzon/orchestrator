@@ -53,10 +53,11 @@ def check_request(
         return Refusal(403, "the Origin is not this service")
     if headers.get(HEADER) != "1":
         return Refusal(403, "the header X-Orchestrator is missing")
-    return _check_body(headers, takes_sound)
+    return check_body(headers, takes_sound, MOST_SOUND_BYTES if takes_sound else MOST_JSON_BYTES)
 
 
-def _check_body(headers: Mapping[str, str], takes_sound: bool) -> Refusal | None:
+def check_body(headers: Mapping[str, str], takes_sound: bool, most_bytes: int) -> Refusal | None:
+    """None when the body announced by `headers` may be read, else why not."""
     kind = headers.get("content-type", "").split(";", 1)[0].strip().lower()
     is_sound = kind.startswith(("audio/", "video/")) or kind == "application/octet-stream"
     if takes_sound and not is_sound:
@@ -66,6 +67,6 @@ def _check_body(headers: Mapping[str, str], takes_sound: bool) -> Refusal | None
     length = headers.get("content-length", "")
     if "transfer-encoding" in headers or not (length.isascii() and length.isdigit()):
         return Refusal(411, "Content-Length is missing")
-    if len(length) > 12 or int(length) > (MOST_SOUND_BYTES if takes_sound else MOST_JSON_BYTES):
+    if len(length) > 12 or int(length) > most_bytes:
         return Refusal(413, "the body is too large")
     return None

@@ -4,13 +4,14 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
+from orchestrator import openai_door
 from orchestrator.conductor import BusyError, Conductor, RequestError
 from orchestrator.consent import NotOpenError
 from orchestrator.guard import check_request
@@ -40,12 +41,14 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Answer:
-    """An HTTP answer. The headers of `server.SECURITY_HEADERS` are added when it is sent."""
+    """An HTTP answer. The headers of `server.SECURITY_HEADERS` are added when it is sent. With `stream` the body comes
+    in pieces, as they are made."""
 
     status: int
     content_type: str
     body: bytes
     headers: tuple[tuple[str, str], ...] = ()
+    stream: Iterator[bytes] | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +93,8 @@ class Site:
     def _route(self, request: Request) -> Answer:
         split = urlsplit(request.target)
         path = split.path
+        if path.startswith("/v1/"):
+            return self._second_door(request, path)
         refusal = check_request(request.method, request.headers, self.hosts, takes_sound=path == "/api/hear")
         if refusal is not None:
             raise _RefusedError(refusal.status, refusal.error)
@@ -103,6 +108,29 @@ class Site:
         if posts:
             raise _RefusedError(405 if path.startswith("/api/") else 404, "nothing is taken at this address")
         return self._get(path, query)
+
+    def _second_door(self, request: Request, path: str) -> Answer:
+        refusal = openai_door.check(request.method, request.headers, self.hosts)
+        if refusal is not None:
+            raise _RefusedError(refusal.status, refusal.error)
+        if path not in openai_door.PATHS:
+            raise _RefusedError(404, "there is nothing at this address")
+        if (path == "/v1/models") != (request.method != "POST"):
+            raise _RefusedError(405, "this address takes the other method")
+        if path == "/v1/models":
+            return as_json(openai_door.models())
+        body = _object(self._read(request))
+        turn = openai_door.begin(self.conductor, body)
+        words = openai_door.words(self.conductor, turn)
+        if body.get("stream") is True:
+            return Answer(200, "text/event-stream", b"", stream=openai_door.stream(turn, words))
+        return as_json(openai_door.whole(turn, "".join(words)))
+
+    def _read(self, request: Request) -> bytes:
+        try:
+            return request.read_body(int(request.headers["content-length"]))
+        except OSError as error:
+            raise _RefusedError(408, "the body did not arrive") from error
 
     def _get(self, path: str, query: dict[str, str]) -> Answer:
         found = _TURN.fullmatch(path)
@@ -151,10 +179,7 @@ class Site:
         return Answer(200, kind, sound, (("Cache-Control", "private, max-age=3600"),))
 
     def _post(self, path: str, query: dict[str, str], request: Request) -> Answer:
-        try:
-            raw = request.read_body(int(request.headers["content-length"]))
-        except OSError as error:
-            raise _RefusedError(408, "the body did not arrive") from error
+        raw = self._read(request)
         if path == "/api/hear":
             return self._hear(raw, query, request.headers["content-type"])
         body = _object(raw)
