@@ -10,7 +10,7 @@ from helpers import World, agent, fails, waits_for
 from orchestrator.conductor import BusyError, RequestError
 from orchestrator.model import ModelError
 from orchestrator.recovery import resume
-from orchestrator.turns import OtherContentError
+from orchestrator.turns import OtherContentError, Sound
 
 
 def choice(*asked: tuple[str, str], say: str = "") -> list[str]:
@@ -317,12 +317,36 @@ def test_background_work_is_not_begun_twice_when_the_first_answer_was_cut_off(wo
     )
 
 
-def test_an_answer_that_was_ready_but_never_played_becomes_news(world):
-    turn = world.say("how is the server", speak=True)
-    world.box.change(turn.id, lambda t: replace(t, sounds_complete=False))
+def restart(world):
     world.open()
-    resume(world.conductor)
-    assert [t.text for t in world.conductor.ledger.news()] == ["All is well."]
+    assert resume(world.conductor) == 0
+    return [world.end(turn) for turn in world.conductor.ledger.news()]
+
+
+def test_an_answer_that_was_ready_but_never_played_becomes_news_once(world):
+    turn = world.say("how is the server", speak=True)
+    (news,) = restart(world)
+    assert (news.id, news.text) == (turn.id, "All is well.")
+    (again,) = restart(world)
+    assert again.news == news.news
+    world.play_all(again)
+    assert restart(world) == []
+
+
+def test_the_sounds_of_an_answer_that_was_cut_off_are_all_made_again(world):
+    world.answers["server"] = lambda *_: "One. Two. Three."
+    turn = world.say("how is the server", speak=True)
+    only_a_filler = (Sound(0, 0.8, "One moment.", "progress"),)
+    world.box.change(turn.id, lambda t: replace(t, sounds=only_a_filler, sounds_complete=False))
+    (news,) = restart(world)
+    assert [s.text for s in news.sounds] == ["One.", "Two.", "Say more for the rest."]
+    assert (news.text, news.state) == ("One. Two. Three.", "done")
+
+
+def test_what_was_heard_or_only_read_is_no_news_after_a_restart(world):
+    world.play_all(world.say("how is the server", speak=True))
+    world.say("how is the server", speak=False)
+    assert restart(world) == []
 
 
 def test_a_recording_without_a_turn_is_removed_and_an_old_question_is_not_answered(world):

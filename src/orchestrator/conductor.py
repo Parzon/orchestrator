@@ -28,7 +28,7 @@ from orchestrator.registry import Agent
 from orchestrator.run import OWN, VOICE, Run
 from orchestrator.speaker import EVERYTHING
 from orchestrator.tools import Manner, Tools
-from orchestrator.turns import Question, Step, Turn, TurnBox
+from orchestrator.turns import Question, Step, Turn, TurnBox, as_news
 from orchestrator.voice import VoiceError
 
 MOST_CHARACTERS = 4000
@@ -336,7 +336,7 @@ class Conductor:
         shows = [(self._name(job.agent), job.show) for job in turn.jobs if job.show]
         show = shows[0][1] if len(shows) == 1 else "\n\n".join(f"## {name}\n\n{text}" for name, text in shows)
         late = run.late or run.seconds() > LATE_SECONDS
-        news = self.box.next_news_number() if late and (run.text or turn.questions) else turn.news
+        is_news = late and bool(run.text or turn.questions)
         steps = tuple(replace(s, state="done") if s.state == "working" else s for s in turn.steps)
         if turn.questions:
             question = turn.questions[0]
@@ -345,9 +345,8 @@ class Conductor:
 
         def close(turn: Turn) -> Turn:
             state = "confirm" if turn.questions else "done"
-            if news != turn.news:  # something new to be heard, also when an earlier part was
-                turn = replace(turn, played_at=None, claimed_by="", claimed_at=None)
-            return replace(turn, state=state, text=run.text, show=show, rest=rest, news=news, steps=steps)
+            turn = replace(turn, state=state, text=run.text, show=show, rest=rest, steps=steps)
+            return as_news(turn, self.box.next_news_number()) if is_news else turn
 
         run.change(close)
 
@@ -356,15 +355,15 @@ class Conductor:
             self.box.change(run.id, _stopped)
             return
         run.end_part(OWN, words)
-        news = self.box.next_news_number() if run.late else None
         run.speaker.rest()
 
         def fail(turn: Turn) -> Turn:
             steps = tuple(
                 replace(s, state="failed") if s.state in ("waiting", "working") else s for s in turn.steps
             )
-            values: dict[str, Any] = {"text": run.text, "problem": problem, "steps": steps, "news": news}
-            return replace(turn, state="failed", questions=(), doing=None, **values)
+            values: dict[str, Any] = {"text": run.text, "problem": problem, "steps": steps}
+            turn = replace(turn, state="failed", questions=(), doing=None, **values)
+            return as_news(turn, self.box.next_news_number()) if run.late else turn
 
         self.box.change(run.id, fail)
 

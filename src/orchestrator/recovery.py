@@ -12,7 +12,7 @@ from typing import Any
 
 from orchestrator.conductor import Conductor
 from orchestrator.run import OWN, Run
-from orchestrator.turns import Turn, read_time
+from orchestrator.turns import Turn, as_news, read_time
 
 MOST_ATTEMPTS = 2
 STILL_WANTED_MINUTES = 15
@@ -28,19 +28,39 @@ def resume(conductor: Conductor) -> int:
     for turn in conductor.box.recent():
         if turn.is_live:
             count += _resume(conductor, turn)
-        elif not turn.sounds_complete:
-            conductor.box.change(turn.id, lambda turn: replace(turn, sounds_complete=True))
+        else:
             _tell_later(conductor, turn)
     return count
 
 
 def _tell_later(conductor: Conductor, turn: Turn) -> None:
-    """An answer that was ready but not all spoken when the server stopped becomes news, unless a device had begun to
-    play it."""
-    is_recent = conductor.box.clock() - read_time(turn.at) <= timedelta(minutes=STILL_WANTED_MINUTES)
-    if turn.speak and turn.state == "done" and turn.text and turn.played_at is None and is_recent:
-        news = turn.news or conductor.box.next_news_number()
-        conductor.box.change(turn.id, lambda turn: replace(turn, news=news))
+    """An answer or a question that was ready when the server stopped, and that no device had begun to play, becomes
+    news. Sounds that were not finished are made again."""
+    box = conductor.box
+    is_recent = box.clock() - read_time(turn.at) <= timedelta(minutes=STILL_WANTED_MINUTES)
+    has_words = bool(turn.text or turn.questions) and turn.state != "stopped"
+    is_unheard = turn.speak and turn.played_at is None and has_words and is_recent
+    if turn.sounds_complete:
+        if is_unheard and turn.news is None:
+            box.change(turn.id, lambda t: as_news(t, box.next_news_number()))
+        return
+    if not is_unheard:
+        box.change(turn.id, lambda t: replace(t, sounds_complete=True))
+        return
+    _read_out(conductor, box.change(turn.id, lambda t: as_news(t, box.next_news_number())))
+
+
+def _read_out(conductor: Conductor, turn: Turn) -> None:
+    """Make all sounds of a turn that has ended. A question is added by the end of the run, as always."""
+    part = 0 if len(turn.jobs) == 1 else OWN
+
+    def go(run: Run) -> None:
+        run.first_word.set()
+        run.speaker.say(part, turn.text)
+
+    questions = tuple(replace(question, sound=None) for question in turn.questions)
+    silent = replace(turn, sounds=(), sounds_complete=False, questions=questions)
+    conductor.begin(conductor.box.change(turn.id, lambda _: silent), go)
 
 
 def _resume(conductor: Conductor, turn: Turn) -> bool:
@@ -101,14 +121,9 @@ def _give_up(conductor: Conductor, turn: Turn, words: str, lost: str = "lost") -
         steps = tuple(
             replace(s, state="failed") if s.state in ("waiting", "working") else s for s in turn.steps
         )
-        values: dict[str, Any] = {"text": text, "steps": steps, "news": conductor.box.next_news_number()}
-        values["problem"] = "cut off when the server stopped"
-        ended = replace(turn, state="failed", lost=lost, doing=None, questions=())
-        return replace(ended, sounds=(), sounds_complete=False, **values)
+        ended = replace(turn, state="failed", lost=lost, doing=None, questions=(), text=text, steps=steps)
+        ended = replace(ended, problem="cut off when the server stopped")
+        return as_news(ended, conductor.box.next_news_number())
 
-    def read_out(run: Run) -> None:
-        run.first_word.set()
-        run.speaker.say(OWN, text)
-
-    conductor.begin(conductor.box.change(turn.id, fail), read_out)
+    _read_out(conductor, conductor.box.change(turn.id, fail))
     return False

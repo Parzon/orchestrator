@@ -148,6 +148,12 @@ class Turn:
         return self.state in LIVE
 
 
+def as_news(turn: Turn, number: int) -> Turn:
+    """`turn` with something new to be heard. That an earlier part was played, such as the question before a yes, does
+    not count for it."""
+    return replace(turn, news=number, offered_at=None, played_at=None, claimed_by="", claimed_at=None)
+
+
 def iso_time(moment: datetime) -> str:
     """UTC with milliseconds: "2026-12-29T06:01:02.345Z"."""
     return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
