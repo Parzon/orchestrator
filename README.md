@@ -31,12 +31,12 @@ Measured on 29 December 2026 on one server (24 cores, one GPU) while ten other b
 |---|---|---|
 | Fixed phrases alone | 8 | 8 |
 | Similarity alone, when it is clear | 26 | 25 |
-| Phrases, then similarity (no language model) | 28 | 27 |
+| Phrases, then similarity (no language model) | 29 | 28 |
 | The closest example, always | 66 | 46 |
 | The language model alone | 66 | 61 |
 | **All three, as built** | **66** | **61** |
 
-So the first two steps save the model for 28 of 66 requests and cost nothing in quality. Of the five mistakes four asked a wrong agent and one forgot the second of two. No question back was needless. The tuning half: 63 of 65.
+So the first two steps save the model for 29 of 66 requests and cost nothing in quality. Of the five mistakes four asked a wrong agent and one forgot the second of two. No question back was needless. The tuning half: 63 of 65.
 
 **From the end of speech to the first sound**, with real speech sent to the service (`evaluation/speed.py`). "Answer" is the first sound that is not "One moment":
 
