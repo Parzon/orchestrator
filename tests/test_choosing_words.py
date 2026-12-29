@@ -237,3 +237,24 @@ def test_an_example_word_for_word_wins_at_once():
 def test_an_agent_can_be_called_by_its_name(said, called):
     book = PhraseBook([agent("server"), Agent("tutor", "The Tutor", ("false",), "x")])
     assert book.called(said) == called
+
+
+MORNING_SCENE = r"(?:start |activate )?(?:good morning|good night|movie time)(?: mode| scene)?[ ,.!?]*"
+
+
+@pytest.mark.parametrize("said", ["Good morning!", "Hey, good morning."])
+def test_of_two_agents_with_the_same_words_the_first_in_the_file_is_asked(said):
+    day, home = (
+        agent("day", "(good morning|morning) [to you]"),
+        agent("home", MORNING_SCENE, "[hey] good morning"),
+    )
+    assert PhraseBook([day, home]).find(said).agent == "day"
+    assert PhraseBook([home, day]).find(said).agent == "home"
+
+
+def test_words_in_brackets_make_a_phrase_as_exact_as_others():
+    book = PhraseBook(
+        [agent("ideas", "tell me *"), agent("day", "[tell me] [whats|what is] [on] (my day|my agenda)")]
+    )
+    assert book.find("tell me what is on my agenda").agent == "day"
+    assert book.find("tell me what is on the moon").agent == "ideas"
