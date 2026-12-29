@@ -131,12 +131,12 @@ def make_question(outcome: Outcome, job: int, agent: str, order: Order, now: dat
 
 def is_yes(said: str) -> bool:
     """Whether `said` is nothing but a yes. "yes and turn the light on" is not."""
-    return core(said) in YES
+    return not {core(said), normal(said)}.isdisjoint(YES)
 
 
 def is_no(said: str) -> bool:
     """Whether `said` is nothing but a no."""
-    return core(said) in NO
+    return not {core(said), normal(said)}.isdisjoint(NO)
 
 
 def is_nearly_no(said: str) -> bool:

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from orchestrator.agents import AgentError, Outcome, StoppedError
 from orchestrator.conductor import Conductor
+from orchestrator.hearing import Heard
 from orchestrator.phrases import PhraseBook
 from orchestrator.registry import Agent, Registry
 from orchestrator.tools import House, Manner, Tools
@@ -53,6 +54,8 @@ class World:
         self.model_says: list[str] | Exception | Callable = ['{"ask":[],"say":"Hello."}']
         self.prompts: list[list[dict[str, str]]] = []
         self.hears = ""
+        self.sounds_like: str | None = None
+        self.likely: list[tuple[str, ...]] = []
         self.spoken: list[str] = []
         self.patience = 1.0
         self.open()
@@ -63,7 +66,7 @@ class World:
         tools = Tools(
             house=lambda: self.house,
             stream=self._stream,
-            transcribe=lambda audio, kind: self.hears,
+            transcribe=self._transcribe,
             speak=self._speak,
             run_agent=self._run_agent,
             facts=lambda: "",
@@ -72,6 +75,10 @@ class World:
             self.folder / "recordings", ZoneInfo("Asia/Kolkata"), self.patience, says_one_moment=False
         )
         self.conductor = Conductor(self.box, tools, manner)
+
+    def _transcribe(self, audio: bytes, kind: str, likely) -> Heard:
+        self.likely.append(tuple(likely))
+        return Heard(self.hears, self.sounds_like if self.sounds_like in likely else None)
 
     def _speak(self, text: str) -> Spoken:
         self.spoken.append(text)

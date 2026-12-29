@@ -18,6 +18,7 @@ def turn_view(turn: Turn) -> dict[str, Any]:
         "version": turn.version,
         "state": turn.state,
         "heard": turn.heard,
+        "written": turn.written,
         "steps": [
             {"agent": s.agent, "name": s.name, "activity": s.activity, "state": s.state} for s in turn.steps
         ],

@@ -42,6 +42,7 @@ Connections stay open (HTTP/1.1). A waiting GET that was cut off is simply sent 
 }
 ```
 
+- `heard` is what was understood. When speech recognition wrote something else for a short word ("Now." for "No."), that is in `written`, otherwise "".
 - `state`: `hearing thinking working` go on by themselves; `confirm` waits for the owner; `done failed stopped` are the end. Sounds may still come after `done`, until `sounds_complete`.
 - `text` and `sounds` only grow at their end. Sounds have the `kind` `progress` ("One moment."), `answer` or `question`. Play them all, in order. **Not all of `text` is spoken:** two sentences of each agent, then "Say more for the rest." and `more` is true.
 - `kind` becomes `work` when the turn goes on in the background, for example because the model is busy. The app may let go of it: the result comes as news. If the app still follows the turn and plays it, it is not news any more.

@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from orchestrator.builtin import begins_with_stop
 from orchestrator.ledger import Ledger
 from orchestrator.questions import (
     SHORT_QUESTION,
@@ -84,20 +85,33 @@ class Consent:
         true. Then the question stays open. Except for "tap", everything that was open moves to `turn`: first out of
         the old turn, then into this one. Power that goes in between means that nothing is done.
         """
-        earlier = self._ledger.before(turn)
-        now = self._box.clock()
-        asked = [t for t in earlier if t.state == "confirm" and t.questions and is_open(t.questions[0], now)]
-        if not asked:
+        found = self._asked(turn)
+        if found is None:
             return None
-        old = max(asked, key=lambda t: t.questions[0].asked_at)
+        old, is_last = found
         question = old.questions[0]
-        is_last = not any(t.at > question.asked_at for t in earlier if t.id != old.id and t.kind == "turn")
         what = self._meaning(turn.heard, old, speech, is_last, is_request)
         if what is None:
             return None
         if what != "tap":
             self._move(old, turn, what)
         return Reply(what, question)
+
+    def is_asked(self, turn: Turn) -> bool:
+        """Whether the last thing said in this session was a question that waits for yes or no."""
+        found = self._asked(turn)
+        return found is not None and found[1]
+
+    def _asked(self, turn: Turn) -> tuple[Turn, bool] | None:
+        """The turn with the newest open question of this session, and whether nothing was said since."""
+        earlier = self._ledger.before(turn)
+        now = self._box.clock()
+        asked = [t for t in earlier if t.state == "confirm" and t.questions and is_open(t.questions[0], now)]
+        if not asked:
+            return None
+        old = max(asked, key=lambda t: t.questions[0].asked_at)
+        since = old.questions[0].asked_at
+        return old, not any(t.at > since for t in earlier if t.id != old.id and t.kind == "turn")
 
     def _meaning(
         self, said: str, asked: Turn, speech: Speech | None, is_last: bool, is_request: Callable[[str], bool]
@@ -108,7 +122,8 @@ class Consent:
                 return "tap"
             return "yes" if is_last and spoken_yes_counts(asked, now, speech) else "again"
         is_other = not is_last or is_request(said) or not is_unclear(said, question, now, speech)
-        if is_no(said) or (not is_other and is_nearly_no(said)):
+        is_stop = begins_with_stop(said) and not is_request(said)
+        if is_no(said) or is_stop or (not is_other and is_nearly_no(said)):
             return "no"
         if is_other:
             return None

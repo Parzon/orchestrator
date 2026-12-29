@@ -347,3 +347,37 @@ def test_an_unclear_answer_to_what_needs_a_tap_points_to_the_screen(world):
     world.play_all(turn)
     assert heard(world, "Je.").text == "This needs a tap on the screen."
     assert world.box.get(turn.id).state == "confirm"
+
+
+@pytest.mark.parametrize(
+    ("written", "sound", "done"),
+    [
+        ("Je.", "yes", True),
+        ("Now.", "no", False),
+        ("Know", "yes", False),
+        ("Not", "more", False),
+        ("Stop, he said.", None, False),
+    ],
+)
+def test_a_short_word_is_understood_by_its_sound_while_a_question_is_open(world, written, sound, done):
+    world.play_all(ask(world, "fan on", speak=True))
+    world.sounds_like = sound
+    turn = heard(world, written)
+    assert (world.done, turn.state) == (["fan-on"] if done else [], "done")
+    assert {"yes", "no", "stop"} <= set(world.likely[-1])
+    understood = {"Je.": "Yes.", "Now.": "No."}.get(written, written)
+    assert (turn.heard, turn.written) == (understood, "" if understood == written else written)
+
+
+def test_the_sound_of_a_yes_is_still_no_tap(world):
+    world.play_all(ask(world, speak=True))
+    world.sounds_like = "yes"
+    assert heard(world, "Je.").text == "This needs a tap on the screen."
+    assert world.done == []
+
+
+def test_yes_and_no_are_not_expected_when_nothing_is_asked(world):
+    world.sounds_like = "yes"
+    assert heard(world, "Je.").heard == "Je."
+    assert "yes" not in world.likely[-1]
+    assert "stop" in world.likely[-1]

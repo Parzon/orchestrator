@@ -1,16 +1,23 @@
 """A turn from what was said to the answer."""
 
 import json
+import re
 import threading
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from helpers import World, agent, fails, waits_for
 
 from orchestrator.agents import Outcome
+from orchestrator.builtin import find_builtin
 from orchestrator.conductor import BusyError, RequestError
+from orchestrator.hearing import STOPS, likely_phrases
 from orchestrator.model import ModelError
+from orchestrator.phrases import PhraseBook
+from orchestrator.questions import is_no, is_yes
 from orchestrator.recovery import resume
+from orchestrator.registry import read_registry
 from orchestrator.turns import OtherContentError, Sound
 
 
@@ -401,3 +408,39 @@ def test_a_recording_without_a_turn_is_removed_and_an_old_question_is_not_answer
         == "The server was off. You had asked: how is the server. Ask again if you still want it."
     )
     assert world.orders == []
+
+
+def listen(world, written, sound=None):
+    world.hears, world.sounds_like = written, sound
+    return world.end(world.conductor.hear(b"x", "audio/wav", "s", False)[0])
+
+
+def test_an_answer_to_an_agent_is_not_bent_into_a_phrase(quiz):
+    listen(quiz, "The moor.", "more")
+    assert quiz.orders[-1][1].request == "The moor."
+    assert quiz.likely[-1] == STOPS
+    assert listen(quiz, "Zdob.", "stop").heard == "Stop."
+    listen(quiz, "a segment")
+    assert len(quiz.orders) == 1
+
+
+@pytest.mark.parametrize("words", ["Stop, he said.", "stop stop stop", "Stop now please"])
+def test_a_stop_with_words_of_others_behind_it_is_a_stop(quiz, words):
+    assert (listen(quiz, words).text, quiz.orders, quiz.prompts) == ("", [], [])
+
+
+def test_stop_and_wait_is_an_answer_and_a_longer_sentence_is_a_request(quiz):
+    listen(quiz, "Stop and wait")
+    assert quiz.orders[-1][1].answering
+    listen(quiz, "how is the server", "stop")
+    assert quiz.orders[-1][0] == "server"
+
+
+def test_every_phrase_that_is_expected_means_something():
+    book = PhraseBook(read_registry(Path("agents.toml").read_text(), Path("/")).agents)
+    everything = likely_phrases(is_asked=True, is_awaited=False)
+    for phrase in everything:
+        assert re.fullmatch(r"[a-z']+( [a-z']+)*", phrase), phrase  # what the speech service accepts
+        assert find_builtin(phrase) or book.find(phrase) or is_yes(phrase) or is_no(phrase), phrase
+    assert len(everything) == len(set(everything)) <= 40
+    assert book.find("stop the test writing queue").agent == "night-shift"

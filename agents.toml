@@ -134,6 +134,8 @@ phrases = [
   "[how is|hows|how far is] [the] (night shift|nightshift|queue|queues) [status|doing|going] [today|so far]",
   "[give me] [the] status of the (night shift|nightshift|queues)",
   "is (any task|anything) blocked [in the queues|in the night shift]",
+  "(stop|pause|resume|restart) [the] (queue|queues) [*]",
+  "(stop|pause|resume|restart) [the] * queue",
 ]
 
 [[agent]]
