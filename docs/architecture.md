@@ -47,7 +47,8 @@ flowchart TB
   service --> recovery --> conductor
   web --> guard & pages & views
   conductor --> deciding & jobs & consent & ledger & run
-  deciding --> quick & choosing --> decision
+  deciding --> quick & own_words
+  deciding --> choosing --> decision
   quick --> phrases & similarity
   similarity --> meaning
   jobs --> agents
@@ -67,7 +68,8 @@ flowchart TB
 | `decision` | The prompt, the JSON shape, and checking what the model wrote | `registry` | yes |
 | `model` | One call to the language model, piece by piece, that can be broken off | | network |
 | `choosing` | Do not let the owner wait for a model that is busy | `decision` | a thread |
-| `deciding` | At once when it is certain, else by the model; every choice is logged | `quick`, `choosing`, `tools` | no |
+| `own_words` | The model's own sentences, without claims that something was done | `sentences` | yes |
+| `deciding` | At once when it is certain, else by the model; every choice is logged | `quick`, `choosing`, `own_words`, `tools` | no |
 | `builtin` | What needs nobody: time, more, quiet, how far is it | `phrases` | yes |
 | `agents` | Run one agent program, stop it with everything it started | `registry` | processes |
 | `jobs` | Several agents at once; results into later requests; failures stay apart | `agents`, `questions`, `run` | threads |

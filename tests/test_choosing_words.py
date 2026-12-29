@@ -4,6 +4,7 @@ import pytest
 from helpers import agent
 
 from orchestrator.decision import Decision, DecisionReader, Exchange, Task, build_messages, check_decision
+from orchestrator.own_words import OwnWords, claims_an_action
 from orchestrator.phrases import PatternError, PhraseBook, compile_phrase, core, fits
 from orchestrator.quick import decide_quickly
 from orchestrator.registry import Registry
@@ -168,3 +169,45 @@ def test_what_is_certain_is_decided_without_the_model(said, tasks, how):
 def test_an_agent_that_waits_for_an_answer_gets_it_but_a_phrase_goes_first():
     assert decide_quickly("the keys", BOOK, None, True, "tutor").tasks == (Task("tutor", "the keys"),)
     assert decide_quickly("status", BOOK, None, True, "tutor").tasks == (Task("server", "status"),)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Done.",
+        "Okay, done!",
+        "I've set an alarm for half past five.",
+        "Sure, I have just sent the message.",
+        "I will remind you tomorrow.",
+        "Your taxi has been booked.",
+        "The light is now off.",
+        "The door is locked.",
+    ],
+)
+def test_a_claim_that_something_was_done(sentence):
+    assert claims_an_action(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "I cannot send messages yet.",
+        "It is four hundred and eight.",
+        "Idempotent means that doing it twice changes nothing.",
+        "You asked me to switch on the bedroom light.",
+        "Yes, I can hear you.",
+        "The book was written in 1951.",
+        "Steaming is better; it is done in ten minutes.",
+        "I do not know whether it is locked.",
+    ],
+)
+def test_what_is_no_claim(sentence):
+    assert not claims_an_action(sentence)
+
+
+def test_the_models_claim_is_replaced_and_what_follows_is_dropped():
+    said = []
+    words = OwnWords(said.append)
+    for piece in ("It is late", ". I have se", "t the alarm. Sleep", " well!"):
+        words.feed(piece)
+    assert words.finish() == "It is late. I cannot do that yet." == "".join(said)
