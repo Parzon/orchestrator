@@ -1,11 +1,12 @@
 """The outside world as the conductor sees it: functions it is given, and how it should behave."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from orchestrator.choosing import Stream
+from orchestrator.hearing import Heard
 from orchestrator.jobs import RunAgent
 from orchestrator.phrases import PhraseBook
 from orchestrator.registry import Registry
@@ -29,7 +30,7 @@ class Tools:
 
     house: Callable[[], House]
     stream: Stream
-    transcribe: Callable[[bytes, str], str]
+    transcribe: Callable[[bytes, str, Sequence[str]], Heard]
     speak: Callable[[str], Spoken]
     run_agent: RunAgent
     facts: Callable[[], str]

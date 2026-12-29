@@ -15,11 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.agents import StoppedError
-from orchestrator.builtin import find_builtin, spoken_date, spoken_help, spoken_time
+from orchestrator.builtin import begins_with_stop, find_builtin, spoken_date, spoken_help, spoken_time
 from orchestrator.consent import Consent, NotOpenError
 from orchestrator.deciding import Decider
 from orchestrator.decision import Decision, Task
 from orchestrator.files import write_atomically
+from orchestrator.hearing import likely_phrases, understood
 from orchestrator.jobs import JobRunner, apart, jobs_of
 from orchestrator.ledger import Ledger
 from orchestrator.model import ModelError
@@ -207,14 +208,18 @@ class Conductor:
         """Turn the recording into text, remove it, and answer."""
         path = self.recording(run.id)
         run.step(VOICE, "Voice", "working", "Listening")
+        is_asked = self._consent.is_asked(run.turn)
+        likely = likely_phrases(is_asked, self.ledger.waiting_agent(run.turn) is not None)
         try:
             content_type, _, audio = path.read_bytes().partition(b"\n")
-            heard = self._tools.transcribe(audio, content_type.decode())
+            written = self._tools.transcribe(audio, content_type.decode(), likely)
         except (OSError, VoiceError) as error:
             path.unlink(missing_ok=True)
             self._fail(run, "I could not hear that.", str(error))
             return
-        run.change(lambda turn: replace(turn, heard=heard[:MOST_CHARACTERS], state="thinking"))
+        heard = understood(written, is_asked, self._is_request)[:MOST_CHARACTERS]
+        before = "" if heard == written.text else written.text[:MOST_CHARACTERS]
+        run.change(lambda turn: replace(turn, heard=heard, written=before, state="thinking"))
         path.unlink(missing_ok=True)
         run.mark("heard")
         if not heard:
@@ -238,7 +243,7 @@ class Conductor:
             if reply.what == "unclear":
                 self._after_reply(run, reply.question, False, "I did not understand, so I take it as a no.")
             return
-        name = find_builtin(turn.heard)
+        name = find_builtin(turn.heard) or self._loose_stop(turn.heard)
         if name is not None:
             run.mark("decided")
             run.end_part(OWN, self._builtin(turn, name))
@@ -302,6 +307,10 @@ class Conductor:
             self.do_jobs(run)
         finally:
             self._work_room.release()
+
+    def _loose_stop(self, said: str) -> str | None:
+        """Take "Stop, he said." for a stop, unless it is the phrase of an agent."""
+        return "quiet" if begins_with_stop(said) and self._tools.house().phrases.find(said) is None else None
 
     def _is_request(self, said: str) -> bool:
         """Whether `said` is a fixed phrase, which is a wish of its own also while a question is open."""

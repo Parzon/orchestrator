@@ -53,6 +53,7 @@ flowchart TB
   similarity --> meaning
   jobs --> agents
   consent --> questions
+  conductor --> hearing --> questions
   run --> answer & speaker --> sentences
   ledger & consent & run & jobs --> turns --> files
 ```
@@ -78,6 +79,7 @@ flowchart TB
 | `answer` | One growing text from several speakers | | yes |
 | `sentences` | Cut text into sentences; make them speakable | | yes |
 | `speaker` | Sentences to sounds, in order; two sentences, then "more" | `sentences`, `voice` | a thread |
+| `hearing` | Which short words are likely now, and what was meant when they were heard badly | `questions` | yes |
 | `voice` | The speech service | | network |
 | `turns` | What a turn is; the only writer of turns | `files` | files |
 | `files` | Write a file whole or not at all | | files |

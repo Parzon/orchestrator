@@ -6,9 +6,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from threading import Lock
+
+from orchestrator.hearing import Heard
 
 HEAR_SECONDS = 120.0
 SPEAK_SECONDS = 60.0
@@ -37,14 +40,19 @@ class Voice:
     _kept: "OrderedDict[str, Spoken]" = field(default_factory=OrderedDict, repr=False)
     _lock: Lock = field(default_factory=Lock, repr=False)
 
-    def transcribe(self, audio: bytes, content_type: str) -> str:
-        """What is said in `audio`, "" for silence. Raises VoiceError."""
-        body, _ = self._post("/transcribe", audio, content_type, HEAR_SECONDS)
+    def transcribe(self, audio: bytes, content_type: str, likely: Sequence[str] = ()) -> Heard:
+        """What is said in `audio`, "" for silence. `likely` phrases are compared with short speech by their sound.
+        Raises VoiceError."""
+        wish = "?" + urllib.parse.urlencode({"expect": ",".join(likely)}) if likely else ""
+        body, _ = self._post(f"/transcribe{wish}", audio, content_type, HEAR_SECONDS)
         try:
-            text = json.loads(body)["text"]
-        except (ValueError, KeyError, TypeError) as error:
+            answer = json.loads(body)
+            text, expected = answer["text"], answer.get("expected")
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise VoiceError("the speech service gave an answer that cannot be read") from error
-        return " ".join(str(text).split())
+        return Heard(
+            " ".join(str(text).split()), expected if isinstance(expected, str) and expected else None
+        )
 
     def speak(self, text: str) -> Spoken:
         """`text` as sound. Raises VoiceError."""

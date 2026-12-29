@@ -8,7 +8,7 @@ from orchestrator.phrases import Phrase, compile_phrase, core, fits, normal
 from orchestrator.registry import Agent
 
 _PATTERNS = {
-    "quiet": ["(stop|quiet|be quiet|silence|enough|shut up|stop it|stop talking|bas|chup|ruko)"],
+    "quiet": ["(stop|quiet|be quiet|silence|enough|shut up|stop (it|that|this|now|talking)|bas|chup|ruko)"],
     "stop-work": [
         "(stop|cancel) (the|that|this|your|all) (work|job|jobs|task)",
         "(stop|cancel) (working on it|everything you are doing)",
@@ -67,6 +67,19 @@ def find_builtin(said: str) -> str | None:
     return next((name for name, phrase in _PHRASES if fits(phrase, said)), None)
 
 
+MOST_WORDS_OF_A_STOP = 3
+_STOP_SOMETHING = frozenset({"the", "my", "all", "your", "a", "and"})
+"""After "stop" these begin an order about a thing ("stop the music") or a term ("stop and wait")."""
+
+
+def begins_with_stop(said: str) -> bool:
+    """Whether `said` is a stop with one or two words behind it that belong to somebody else: "Stop, he said."."""
+    words = normal(said).split()
+    return (
+        words[:1] == ["stop"] and len(words) <= MOST_WORDS_OF_A_STOP and not _STOP_SOMETHING & set(words[1:2])
+    )
+
+
 _TURNS_AWAY = re.compile(
     r"\b(leave it|leave that|instead|never mind|nevermind|forget it|forget that|enough|quit)\b"
 )
@@ -74,7 +87,10 @@ _TURNS_AWAY = re.compile(
 
 def ends_waiting(said: str) -> bool:
     """Whether the owner turns away from an agent that expects an answer: "stop", or "leave it, tell me the news"."""
-    return find_builtin(said) in ("quiet", "never-mind") or _TURNS_AWAY.search(normal(said)) is not None
+    name = find_builtin(said)
+    if name is None and begins_with_stop(said):
+        return True
+    return name in ("quiet", "never-mind") or _TURNS_AWAY.search(normal(said)) is not None
 
 
 def spoken_time(moment: datetime) -> str:
