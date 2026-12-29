@@ -11,6 +11,8 @@ Date: 2026-12-29
 **Rejected.**
 - The model for everything: better understanding, but nothing works while the server is busy.
 - A small decision model on the CPU (Laya, tested in research note 9): 19 of 55 right, 0.7 seconds.
+- A small general model on the CPU as the way out while the big one is busy. Measured on the harder requests of the tuning half, 4 threads on a busy server: Qwen3.5-2B 17 of 31 right in 4.5 seconds; gemma-4-E2B 19 of 25 right in 3.6 seconds, with 5 GB of memory. Both pick agents fairly well, but give nearly every request that nobody can do ("send a message to my mother") to some agent. Worth another look if the line stays full; the cheaper cure is to keep one place of the model's server free.
+- Taking the closest agent when the model is late: on the tuning half this was wrong once in four times at best.
 - Letting similarity decide everything: it cannot see "and", "not" or "the other one".
 - `reasoning_effort: low`: 239 tokens for one decision, against 20 to 45 when the answer is begun for the model. It stays as the way for models whose prompt format is not known.
 
