@@ -1,6 +1,5 @@
 # The service as a systemd user unit. Once:
-#   uv venv ~/apps/orchestrator/venv
-#   uv pip install --python ~/apps/orchestrator/venv/bin/python onnxruntime==1.32.0 tokenizers==1.0.0
+#   uv sync --extra meaning --no-dev      in the release folder, for the small model that chooses agents
 #   settings.example.toml and agents.toml to ~/apps/orchestrator/config/, the first as settings.toml
 #   this file to ~/.config/systemd/user/, then
 #   systemctl --user daemon-reload && systemctl --user enable --now orchestrator
@@ -11,8 +10,8 @@ After=network.target cpu-voice.service
 [Service]
 WorkingDirectory=%h/apps/orchestrator/current
 Environment=PYTHONPATH=%h/apps/orchestrator/current/src PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES=
-Environment=PATH=%h/apps/orchestrator/venv/bin:%h/.local/bin:/usr/bin:/bin
-ExecStart=%h/apps/orchestrator/venv/bin/python -m orchestrator serve --config %h/apps/orchestrator/config/settings.toml
+Environment=PATH=%h/apps/orchestrator/current/.venv/bin:%h/.local/bin:/usr/bin:/bin
+ExecStart=%h/apps/orchestrator/current/.venv/bin/python -m orchestrator serve --config %h/apps/orchestrator/config/settings.toml
 Restart=always
 RestartSec=3
 # agents are ended together with the service: what they were doing is then reported as lost
